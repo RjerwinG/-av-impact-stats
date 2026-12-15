@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@huggingface/transformers": "^3.8.1",
+    "@wasm-audio-decoders/aac": "^0.0.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },

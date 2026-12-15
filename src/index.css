@@ -412,6 +412,18 @@ h1::before {
   font-weight: 600;
 }
 
+.av-copy-error {
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .av-recording-transcript {
   white-space: pre-wrap;
 }

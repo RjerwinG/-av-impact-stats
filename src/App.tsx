@@ -12,6 +12,7 @@ import {
   useGrokTheme,
   type TableCell,
 } from "./ui";
+import { createRecordingContext, decodeRecording } from "./decodeAudio";
 import { parseStatImport, type ImportPlan, type ImportSetId, type ImportedLine } from "./importStats";
 
 const STORAGE_KEY = "av-impact-stats-v1";
@@ -631,6 +632,12 @@ function splitSentences(text: string): string[] {
     .filter((part: string) => part.length > 0);
 }
 
+function isIosDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const agent = navigator.userAgent || "";
+  return /iPad|iPhone|iPod/.test(agent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+
 function clock(seconds: number): string {
   const whole = Math.max(0, Math.floor(seconds));
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
@@ -728,6 +735,7 @@ export default function App() {
   );
   const [importPlan, setImportPlan] = useState<ImportPlan | null>(null);
   const [recordingNote, setRecordingNote] = useState<string | null>(null);
+  const [recordingDetail, setRecordingDetail] = useState<string | null>(null);
   const [recordingReview, setRecordingReview] = useState<RecordingReview | null>(null);
   const recordingWorkerRef = useRef<Worker | null>(null);
   const modelFilesRef = useRef<Record<string, number>>({});
@@ -1415,131 +1423,163 @@ export default function App() {
     }
   };
 
+  const reportRecordingFailure = (stage: string, error: unknown) => {
+    const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+    const memory = /memory|allocate|out of memory|oom/i.test(message);
+    const summary = memory
+      ? `${stage}: this device ran out of memory. Try a shorter clip.`
+      : `${stage}: ${message}`;
+    const detail = [
+      `stage: ${stage}`,
+      `message: ${message}`,
+      `model: ${isIosDevice() ? "onnx-community/whisper-tiny.en" : "onnx-community/whisper-base.en"}`,
+      `userAgent: ${navigator.userAgent}`,
+      `wasm: ${typeof WebAssembly}`,
+      `sharedArrayBuffer: ${typeof SharedArrayBuffer}`,
+      `webgpu: ${"gpu" in navigator}`,
+    ].join("\n");
+    setRecordingNote(summary);
+    setRecordingDetail(detail);
+  };
+
   const onRecordingFile = (event: { target: HTMLInputElement }) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
     if (typeof WebAssembly !== "object") {
-      setRecordingNote(
-        "This browser can't run the speech model. It needs WebAssembly or WebGPU. Try a shorter clip on a newer phone."
+      reportRecordingFailure(
+        "load runtime",
+        new Error("This browser has no WebAssembly or WebGPU. Try a shorter clip on a newer phone.")
       );
       return;
     }
-    if (typeof AudioContext === "undefined") {
-      setRecordingNote("This browser can't decode that recording. Try a shorter clip.");
-      return;
-    }
+    const audioContext = createRecordingContext();
     setRecordingReview(null);
+    setRecordingDetail(null);
     setRecordingNote("Reading the recording…");
     const reader = new FileReader();
-    reader.onerror = () => setRecordingNote("Couldn't read that recording.");
+    reader.onerror = () => reportRecordingFailure("decode audio", reader.error ?? new Error("Couldn't read that file."));
     reader.onload = () => {
       void (async () => {
         try {
           const bytes = reader.result;
-          if (!(bytes instanceof ArrayBuffer)) throw new Error("Couldn't read that recording.");
-          const audioCtx = new AudioContext();
-          const decoded = await audioCtx.decodeAudioData(bytes.slice(0));
-          const length = Math.max(1, Math.ceil(decoded.duration * 16000));
-          const offline = new OfflineAudioContext(1, length, 16000);
-          const source = offline.createBufferSource();
-          source.buffer = decoded;
-          source.connect(offline.destination);
-          source.start();
-          const rendered = await offline.startRendering();
-          await audioCtx.close();
-          const audio = rendered.getChannelData(0);
-          if (!recordingWorkerRef.current) {
-            recordingWorkerRef.current = new Worker(new URL("./transcribe.worker.ts", import.meta.url), {
-              type: "module",
-            });
-          }
-          const worker = recordingWorkerRef.current;
-          modelFilesRef.current = {};
-          recordingStartedRef.current = performance.now();
-          setRecordingNote("Downloading the speech model…");
-          worker.onmessage = (message: MessageEvent) => {
-            const data = message.data as {
-              type?: string;
-              info?: { status?: string; progress?: number; loaded?: number; total?: number; file?: string };
-              index?: number;
-              total?: number;
-              chunks?: { text: string; start: number }[];
-              message?: string;
-            };
-            if (data.type === "progress" && data.info) {
-              const info = data.info;
-              if (info.file && typeof info.total === "number") modelFilesRef.current[info.file] = info.total;
-              if (info.status === "progress" && typeof info.progress === "number") {
-                setRecordingNote(`Downloading model ${Math.round(info.progress)}%`);
-              }
-              return;
-            }
-            if (data.type === "chunk") {
-              setRecordingNote(`Transcribing ${data.index ?? 1}/${data.total ?? 1}`);
-              return;
-            }
-            if (data.type === "error") {
-              const raw = data.message ?? "Transcription failed.";
-              setRecordingNote(
-                /memory|allocate|out of memory/i.test(raw)
-                  ? "This device ran out of memory while transcribing. Try a shorter clip."
-                  : raw
-              );
-              return;
-            }
-            if (data.type !== "done" || !data.chunks) return;
-            const calls: ReviewCall[] = [];
-            const skipped: { start: number; text: string }[] = [];
-            for (const chunk of data.chunks) {
-              const sentences = splitSentences(chunk.text);
-              const pieces = sentences.length > 0 ? sentences : [chunk.text];
-              for (const sentence of pieces) {
-                const hits = parseVoice(sentence, players);
-                if (hits.length === 0) {
-                  const need = voiceNeedNumber(sentence);
-                  skipped.push({
-                    start: chunk.start,
-                    text: need ? `${sentence} (${voiceNeedMessage(need)})` : sentence,
-                  });
-                  continue;
-                }
-                for (const hit of hits) {
-                  calls.push({
-                    id: `${chunk.start}-${calls.length}-${hit.player.id}-${hit.key}`,
-                    checked: true,
-                    start: chunk.start,
-                    playerId: hit.player.id,
-                    stat: hit.key,
-                    phrase: sentence,
-                  });
-                }
-              }
-            }
-            const modelBytes = Object.values(modelFilesRef.current).reduce((sum, size) => sum + size, 0);
-            const transcript = data.chunks.map((chunk) => chunk.text).join(" ");
-            setRecordingNote(null);
-            setRecordingReview({
-              calls,
-              skipped,
-              targetSet: activeView === "match" ? "set1" : activeView,
-              modelBytes,
-              seconds: (performance.now() - recordingStartedRef.current) / 1000,
-              transcript,
-            });
-          };
-          worker.postMessage({ audio }, [audio.buffer]);
+          if (!(bytes instanceof ArrayBuffer)) throw new Error("Couldn't read that file.");
+          const audio = await decodeRecording(bytes, audioContext ?? undefined);
+          await audioContext?.close().catch(() => undefined);
+          const preferred = isIosDevice() ? "onnx-community/whisper-tiny.en" : "onnx-community/whisper-base.en";
+          await runTranscription(audio, preferred, !isIosDevice());
         } catch (error) {
-          const raw = error instanceof Error ? error.message : String(error);
-          setRecordingNote(
-            /memory|allocate|decode/i.test(raw)
-              ? "This device couldn't decode that recording. Try a shorter clip."
-              : raw
-          );
+          reportRecordingFailure("decode audio", error);
         }
       })();
     };
     reader.readAsArrayBuffer(file);
+  };
+
+  const runTranscription = async (audio: Float32Array, modelId: string, allowTinyFallback: boolean) => {
+    recordingWorkerRef.current?.terminate();
+    recordingWorkerRef.current = null;
+    const handle = (message: {
+      type?: string;
+      stage?: string;
+      info?: { status?: string; progress?: number; total?: number; file?: string };
+      index?: number;
+      total?: number;
+      chunks?: { text: string; start: number }[];
+      message?: string;
+    }) => {
+      if (message.type === "progress" && message.info) {
+        const info = message.info;
+        if (info.file && typeof info.total === "number") modelFilesRef.current[info.file] = info.total;
+        if (info.status === "progress" && typeof info.progress === "number") {
+          setRecordingNote(`Downloading model ${Math.round(info.progress)}%`);
+        }
+        return;
+      }
+      if (message.type === "chunk") {
+        setRecordingNote(`Transcribing ${message.index ?? 1}/${message.total ?? 1}`);
+        return;
+      }
+      if (message.type === "error") {
+        const raw = message.message ?? "Transcription failed.";
+        if (allowTinyFallback && modelId !== "onnx-community/whisper-tiny.en") {
+          setRecordingNote("The larger model failed. Retrying with the smaller model…");
+          void runTranscription(audio.slice(), "onnx-community/whisper-tiny.en", false);
+          return;
+        }
+        reportRecordingFailure(message.stage || "transcribe", new Error(raw));
+        return;
+      }
+      if (message.type !== "done" || !message.chunks) return;
+      const calls: ReviewCall[] = [];
+      const skipped: { start: number; text: string }[] = [];
+      for (const chunk of message.chunks) {
+        const sentences = splitSentences(chunk.text);
+        const pieces = sentences.length > 0 ? sentences : [chunk.text];
+        for (const sentence of pieces) {
+          const hits = parseVoice(sentence, players);
+          if (hits.length === 0) {
+            const need = voiceNeedNumber(sentence);
+            skipped.push({
+              start: chunk.start,
+              text: need ? `${sentence} (${voiceNeedMessage(need)})` : sentence,
+            });
+            continue;
+          }
+          for (const hit of hits) {
+            calls.push({
+              id: `${chunk.start}-${calls.length}-${hit.player.id}-${hit.key}`,
+              checked: true,
+              start: chunk.start,
+              playerId: hit.player.id,
+              stat: hit.key,
+              phrase: sentence,
+            });
+          }
+        }
+      }
+      const modelBytes = Object.values(modelFilesRef.current).reduce((sum, size) => sum + size, 0);
+      setRecordingDetail(null);
+      setRecordingNote(null);
+      setRecordingReview({
+        calls,
+        skipped,
+        targetSet: activeView === "match" ? "set1" : activeView,
+        modelBytes,
+        seconds: (performance.now() - recordingStartedRef.current) / 1000,
+        transcript: message.chunks.map((chunk) => chunk.text).join(" "),
+      });
+    };
+
+    modelFilesRef.current = {};
+    recordingStartedRef.current = performance.now();
+    setRecordingNote(`Downloading model ${modelId.endsWith("tiny.en") ? "(small)" : ""}`.trim());
+    const startWorker = () => {
+      const worker = new Worker(new URL("./transcribe.worker.ts", import.meta.url), { type: "module" });
+      recordingWorkerRef.current = worker;
+      worker.onmessage = (event: MessageEvent) => handle(event.data);
+      worker.onerror = () => {
+        worker.terminate();
+        recordingWorkerRef.current = null;
+        void runOnMain();
+      };
+      const copy = new Float32Array(audio);
+      worker.postMessage({ audio: copy, modelId }, [copy.buffer]);
+    };
+    const runOnMain = async () => {
+      try {
+        setRecordingNote("Loading the speech model on this page…");
+        const { transcribePcm } = await import("./transcribeCore");
+        await transcribePcm(audio, modelId, handle);
+      } catch (error) {
+        reportRecordingFailure("load runtime", error);
+      }
+    };
+    try {
+      startWorker();
+    } catch (error) {
+      void runOnMain().catch(() => reportRecordingFailure("load runtime", error));
+    }
   };
 
   const applyRecording = () => {
@@ -2629,7 +2669,32 @@ export default function App() {
           </div>
         }
       >
-        {recordingNote ? <p className="av-recording-note">{recordingNote}</p> : null}
+        {recordingNote ? (
+          <p className="av-recording-note">
+            {recordingNote}{" "}
+            {recordingDetail ? (
+              <button
+                type="button"
+                className="av-copy-error"
+                onClick={() => {
+                  const text = recordingDetail;
+                  if (navigator.clipboard?.writeText) {
+                    void navigator.clipboard.writeText(text);
+                    return;
+                  }
+                  const area = document.createElement("textarea");
+                  area.value = text;
+                  document.body.appendChild(area);
+                  area.select();
+                  document.execCommand("copy");
+                  area.remove();
+                }}
+              >
+                Copy error details
+              </button>
+            ) : null}
+          </p>
+        ) : null}
         <div className="av-no-print">
           <Table
             columns={[
