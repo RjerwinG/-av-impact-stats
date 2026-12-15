@@ -304,6 +304,41 @@ h1::before {
 
 .av-tap:active:not(:disabled) { filter: brightness(0.94); }
 
+.av-sr-menu {
+  position: fixed;
+  z-index: 40;
+  width: min(320px, calc(100vw - 16px));
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-base);
+  box-shadow: 0 8px 24px rgba(16, 36, 63, 0.18);
+  display: grid;
+  gap: 4px;
+}
+
+.av-sr-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--fill-accent);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  font-weight: 650;
+  touch-action: manipulation;
+}
+
+.av-sr-option span:last-child {
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+
 @media (max-width: 800px) {
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .info-row { grid-template-columns: 1fr; }

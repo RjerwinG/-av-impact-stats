@@ -5,11 +5,16 @@ import {
   SET_COLORS,
   STORAGE_KEY,
   formatHitPct,
+  formatPassRating,
   formatServePct,
-  formatSrPct,
   hitPctTone,
   parseVoice,
+  receiveAttempts,
+  receivePoints,
+  sanitizeHistory,
+  sanitizeLine,
   totalAttempts,
+  voiceReceivePrompt,
 } from "../src/App";
 
 assert.equal(STORAGE_KEY, "av-impact-stats-v1");
@@ -66,9 +71,65 @@ assert.equal(formatHitPct(1, 0, 1), "1.000");
 assert.equal(formatHitPct(5, 2, 10), ".300");
 assert.equal(formatHitPct(1, 4, 10), "-.300");
 assert.equal(formatHitPct(3, 1, 4), ".500");
-assert.equal(formatSrPct(0, 0), "-");
-assert.equal(formatSrPct(1, 1), "50%");
-assert.equal(formatSrPct(2, 1), "67%");
+const receiveLine = (partial: Record<string, number>) =>
+  sanitizeLine({
+    kills: 0,
+    errors: 0,
+    inPlay: 0,
+    assists: 0,
+    digs: 0,
+    blocks: 0,
+    sr: 0,
+    sr3: 0,
+    sr2: 0,
+    sr1: 0,
+    sre: 0,
+    aces: 0,
+    serveInPlay: 0,
+    serveErrors: 0,
+    ...partial,
+  });
+
+assert.equal(formatPassRating(receiveLine({})), "-");
+assert.equal(receiveAttempts(receiveLine({ sr3: 1, sr2: 1, sr1: 1, sre: 1 })), 4);
+assert.equal(receivePoints(receiveLine({ sr3: 1, sr2: 1, sr1: 1, sre: 1 })), 6);
+assert.equal(formatPassRating(receiveLine({ sr3: 1 })), "3.00");
+assert.equal(formatPassRating(receiveLine({ sr2: 1 })), "2.00");
+assert.equal(formatPassRating(receiveLine({ sr1: 1 })), "1.00");
+assert.equal(formatPassRating(receiveLine({ sre: 1 })), "0.00");
+assert.equal(formatPassRating(receiveLine({ sr3: 1, sr2: 1, sr1: 1 })), "2.00");
+assert.equal(formatPassRating(receiveLine({ sr3: 1, sre: 1 })), "1.50");
+assert.equal(formatPassRating(receiveLine({ sr3: 2, sr1: 1 })), "2.33");
+assert.equal(formatPassRating(receiveLine({ sr: 4 })), "-");
+assert.equal(formatPassRating(receiveLine({ sr: 4, sr2: 1 })), "2.00");
+assert.equal(receiveAttempts(receiveLine({ sr: 9, sr3: 1, sre: 1 })), 2);
+
+const migrated = sanitizeLine({ kills: 2, errors: 1, sr: 4, sre: 1, digs: 3, assists: 5 });
+assert.equal(migrated.kills, 2);
+assert.equal(migrated.errors, 1);
+assert.equal(migrated.digs, 3);
+assert.equal(migrated.assists, 5);
+assert.equal(migrated.sr, 4);
+assert.equal(migrated.sr3, 0);
+assert.equal(migrated.sr2, 0);
+assert.equal(migrated.sr1, 0);
+assert.equal(migrated.sre, 1);
+assert.equal(formatPassRating(migrated), "0.00");
+assert.equal(sanitizeLine({ sr: "4", sr3: Number.NaN, kills: -1, blocks: 2 }).blocks, 2);
+assert.equal(sanitizeLine({ sr: "4", kills: -1 }).sr, 0);
+assert.equal(sanitizeLine(null).sr3, 0);
+assert.equal(
+  sanitizeHistory([{ setId: "set1", playerId: "p1", stat: "sr", playerLabel: "#1 Mikaela Rae Garcia" }]).length,
+  1
+);
+assert.equal(
+  sanitizeHistory([{ setId: "set1", playerId: "p1", stat: "sr3", playerLabel: "#1 Mikaela Rae Garcia" }]).length,
+  1
+);
+assert.equal(
+  sanitizeHistory([{ setId: "set1", playerId: "p1", stat: "nope", playerLabel: "x" }]).length,
+  0
+);
 assert.equal(formatServePct(0, 0, 0), "\u2014");
 assert.equal(formatServePct(1, 1, 0), "100%");
 assert.equal(formatServePct(1, 1, 2), "50%");
@@ -85,6 +146,9 @@ assert.equal(
     digs: 0,
     blocks: 0,
     sr: 0,
+    sr3: 0,
+    sr2: 0,
+    sr1: 0,
     sre: 0,
     aces: 0,
     serveInPlay: 0,
@@ -105,7 +169,18 @@ assert.deepEqual(heard("21 block"), ["p21:blocks"]);
 assert.deepEqual(heard("twenty two assist"), ["p22:assists"]);
 assert.deepEqual(heard("seventy seven ace"), ["p77:aces"]);
 assert.deepEqual(heard("Samya attack error"), ["p2:errors"]);
-assert.deepEqual(heard("Brenna pass"), ["p5:sr"]);
+assert.deepEqual(heard("Brenna pass"), []);
+assert.equal(voiceReceivePrompt("Brenna pass"), true);
+assert.equal(voiceReceivePrompt("Bailey receive"), true);
+assert.equal(voiceReceivePrompt("serve receive"), true);
+assert.equal(voiceReceivePrompt("Mikey pass three"), false);
+assert.equal(voiceReceivePrompt("Bailey serve receive error"), false);
+assert.deepEqual(heard("Mikey pass three"), ["p1:sr3"]);
+assert.deepEqual(heard("Khloe receive two"), ["p3:sr2"]);
+assert.deepEqual(heard("eight pass one"), ["p8:sr1"]);
+assert.deepEqual(heard("pass three"), []);
+assert.deepEqual(heard("Brenna pass"), []);
+assert.deepEqual(heard("5 pass 2"), ["p5:sr2"]);
 assert.deepEqual(heard("Aubrey serve in"), ["p6:serveInPlay"]);
 assert.deepEqual(heard("Carine serve error"), ["p10:serveErrors"]);
 assert.deepEqual(heard("Maddie dig"), ["p21:digs"]);
