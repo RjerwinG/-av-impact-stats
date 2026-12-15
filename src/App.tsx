@@ -414,6 +414,15 @@ const VOICE_STAT_PHRASES: { words: string[]; key: StatKey }[] = (
     ["reception 0", "sre"],
     ["reception error", "sre"],
     ["serve receive 0", "sre"],
+    ["serve received 3", "sr3"],
+    ["serve received 2", "sr2"],
+    ["serve received 1", "sr1"],
+    ["serve received 0", "sre"],
+    ["received 3", "sr3"],
+    ["received 2", "sr2"],
+    ["received 1", "sr1"],
+    ["received 0", "sre"],
+    ["received error", "sre"],
     ["receive 0", "sre"],
     ["pass 0", "sre"],
     ["s r 0", "sre"],
@@ -575,7 +584,7 @@ function voiceNeedNumber(text: string): "receive" | "block" | null {
       return "receive";
     }
     if (
-      (words[i] === "receive" && words[i - 1] !== "serve") ||
+      ((words[i] === "receive" || words[i] === "received") && words[i - 1] !== "serve") ||
       words[i] === "reception" ||
       words[i] === "pass" ||
       words[i] === "sr"
@@ -613,6 +622,36 @@ function voiceHeardLine(hits: VoiceHit[]): string {
       return `${who} – ${VOICE_LABELS[hit.key]}`;
     })
     .join(" · ")}`;
+}
+
+function splitSentences(text: string): string[] {
+  return text
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((part: string) => part.trim())
+    .filter((part: string) => part.length > 0);
+}
+
+function clock(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+interface ReviewCall {
+  id: string;
+  checked: boolean;
+  start: number;
+  playerId: string;
+  stat: StatKey;
+  phrase: string;
+}
+
+interface RecordingReview {
+  calls: ReviewCall[];
+  skipped: { start: number; text: string }[];
+  targetSet: SetId;
+  modelBytes: number;
+  seconds: number;
+  transcript: string;
 }
 
 function parseVoice(text: string, players: Player[]): VoiceHit[] {
@@ -688,6 +727,11 @@ export default function App() {
     sanitizeHistory(SAVED?.history)
   );
   const [importPlan, setImportPlan] = useState<ImportPlan | null>(null);
+  const [recordingNote, setRecordingNote] = useState<string | null>(null);
+  const [recordingReview, setRecordingReview] = useState<RecordingReview | null>(null);
+  const recordingWorkerRef = useRef<Worker | null>(null);
+  const modelFilesRef = useRef<Record<string, number>>({});
+  const recordingStartedRef = useRef<number>(0);
   const [hasImportBackup, setHasImportBackup] = useState<boolean>(() => {
     try {
       return Boolean(window.localStorage.getItem(IMPORT_BACKUP_KEY));
@@ -771,9 +815,7 @@ export default function App() {
     viewTotals.serveErrors
   );
 
-  const recordTap = (player: Player, stat: StatKey) => {
-    if (isMatchView) return;
-    const targetSet = activeView;
+  const recordInto = (targetSet: SetId, player: Player, stat: StatKey) => {
     setStats((prev: StatsBySet) => {
       const setMap = prev[targetSet];
       const existing = setMap[player.id] ?? EMPTY_LINE;
@@ -799,6 +841,11 @@ export default function App() {
     ]);
   };
 
+  const recordTap = (player: Player, stat: StatKey) => {
+    if (isMatchView) return;
+    recordInto(activeView, player, stat);
+  };
+
   const [voiceOn, setVoiceOn] = useState<boolean>(false);
   const [voiceToast, setVoiceToast] = useState<string | null>(null);
   const [voiceTone, setVoiceTone] = useState<"ok" | "info" | "warn">("ok");
@@ -806,9 +853,9 @@ export default function App() {
   const [voiceMicPerm, setVoiceMicPerm] = useState<string>("");
   const wantListeningRef = useRef<boolean>(false);
   const recognitionRef = useRef<VoiceRecognition | null>(null);
-  const voiceTimerRef = useRef<number | undefined>(undefined);
-  const restartTimerRef = useRef<number | undefined>(undefined);
-  const watchdogRef = useRef<number | undefined>(undefined);
+  const voiceTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const restartTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const watchdogRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const applyRef = useRef<(t: string) => void>(() => undefined);
   const voiceToastRef = useRef<(m: string, tone: "ok" | "info" | "warn", ms: number) => void>(
     () => undefined
@@ -1304,8 +1351,7 @@ export default function App() {
     reader.readAsText(file);
   };
 
-  const applyImport = () => {
-    if (!importPlan || importPlan.matched.length === 0) return;
+  const saveImportBackup = () => {
     try {
       window.localStorage.setItem(
         IMPORT_BACKUP_KEY,
@@ -1313,8 +1359,13 @@ export default function App() {
       );
       setHasImportBackup(true);
     } catch {
-      // still apply; the sheet itself remains the working copy
+      // the sheet itself remains the working copy
     }
+  };
+
+  const applyImport = () => {
+    if (!importPlan || importPlan.matched.length === 0) return;
+    saveImportBackup();
     const incoming = importPlan.bySet;
     setStats((prev: StatsBySet) => {
       const next: StatsBySet = { ...prev };
@@ -1362,6 +1413,148 @@ export default function App() {
     } catch {
       // leave the current sheet in place
     }
+  };
+
+  const onRecordingFile = (event: { target: HTMLInputElement }) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (typeof WebAssembly !== "object") {
+      setRecordingNote(
+        "This browser can't run the speech model. It needs WebAssembly or WebGPU. Try a shorter clip on a newer phone."
+      );
+      return;
+    }
+    if (typeof AudioContext === "undefined") {
+      setRecordingNote("This browser can't decode that recording. Try a shorter clip.");
+      return;
+    }
+    setRecordingReview(null);
+    setRecordingNote("Reading the recording…");
+    const reader = new FileReader();
+    reader.onerror = () => setRecordingNote("Couldn't read that recording.");
+    reader.onload = () => {
+      void (async () => {
+        try {
+          const bytes = reader.result;
+          if (!(bytes instanceof ArrayBuffer)) throw new Error("Couldn't read that recording.");
+          const audioCtx = new AudioContext();
+          const decoded = await audioCtx.decodeAudioData(bytes.slice(0));
+          const length = Math.max(1, Math.ceil(decoded.duration * 16000));
+          const offline = new OfflineAudioContext(1, length, 16000);
+          const source = offline.createBufferSource();
+          source.buffer = decoded;
+          source.connect(offline.destination);
+          source.start();
+          const rendered = await offline.startRendering();
+          await audioCtx.close();
+          const audio = rendered.getChannelData(0);
+          if (!recordingWorkerRef.current) {
+            recordingWorkerRef.current = new Worker(new URL("./transcribe.worker.ts", import.meta.url), {
+              type: "module",
+            });
+          }
+          const worker = recordingWorkerRef.current;
+          modelFilesRef.current = {};
+          recordingStartedRef.current = performance.now();
+          setRecordingNote("Downloading the speech model…");
+          worker.onmessage = (message: MessageEvent) => {
+            const data = message.data as {
+              type?: string;
+              info?: { status?: string; progress?: number; loaded?: number; total?: number; file?: string };
+              index?: number;
+              total?: number;
+              chunks?: { text: string; start: number }[];
+              message?: string;
+            };
+            if (data.type === "progress" && data.info) {
+              const info = data.info;
+              if (info.file && typeof info.total === "number") modelFilesRef.current[info.file] = info.total;
+              if (info.status === "progress" && typeof info.progress === "number") {
+                setRecordingNote(`Downloading model ${Math.round(info.progress)}%`);
+              }
+              return;
+            }
+            if (data.type === "chunk") {
+              setRecordingNote(`Transcribing ${data.index ?? 1}/${data.total ?? 1}`);
+              return;
+            }
+            if (data.type === "error") {
+              const raw = data.message ?? "Transcription failed.";
+              setRecordingNote(
+                /memory|allocate|out of memory/i.test(raw)
+                  ? "This device ran out of memory while transcribing. Try a shorter clip."
+                  : raw
+              );
+              return;
+            }
+            if (data.type !== "done" || !data.chunks) return;
+            const calls: ReviewCall[] = [];
+            const skipped: { start: number; text: string }[] = [];
+            for (const chunk of data.chunks) {
+              const sentences = splitSentences(chunk.text);
+              const pieces = sentences.length > 0 ? sentences : [chunk.text];
+              for (const sentence of pieces) {
+                const hits = parseVoice(sentence, players);
+                if (hits.length === 0) {
+                  const need = voiceNeedNumber(sentence);
+                  skipped.push({
+                    start: chunk.start,
+                    text: need ? `${sentence} (${voiceNeedMessage(need)})` : sentence,
+                  });
+                  continue;
+                }
+                for (const hit of hits) {
+                  calls.push({
+                    id: `${chunk.start}-${calls.length}-${hit.player.id}-${hit.key}`,
+                    checked: true,
+                    start: chunk.start,
+                    playerId: hit.player.id,
+                    stat: hit.key,
+                    phrase: sentence,
+                  });
+                }
+              }
+            }
+            const modelBytes = Object.values(modelFilesRef.current).reduce((sum, size) => sum + size, 0);
+            const transcript = data.chunks.map((chunk) => chunk.text).join(" ");
+            setRecordingNote(null);
+            setRecordingReview({
+              calls,
+              skipped,
+              targetSet: activeView === "match" ? "set1" : activeView,
+              modelBytes,
+              seconds: (performance.now() - recordingStartedRef.current) / 1000,
+              transcript,
+            });
+          };
+          worker.postMessage({ audio }, [audio.buffer]);
+        } catch (error) {
+          const raw = error instanceof Error ? error.message : String(error);
+          setRecordingNote(
+            /memory|allocate|decode/i.test(raw)
+              ? "This device couldn't decode that recording. Try a shorter clip."
+              : raw
+          );
+        }
+      })();
+    };
+    reader.readAsArrayBuffer(file);
+  };
+
+  const applyRecording = () => {
+    if (!recordingReview) return;
+    const chosen = recordingReview.calls.filter((call) => call.checked);
+    if (chosen.length === 0) return;
+    saveImportBackup();
+    const target = recordingReview.targetSet;
+    for (const call of chosen) {
+      const player = players.find((item: Player) => item.id === call.playerId);
+      if (!player) continue;
+      recordInto(target, player, call.stat);
+    }
+    setActiveView(target);
+    setRecordingReview(null);
   };
 
   const hasSetStats = (sid: SetId): boolean => {
@@ -2421,12 +2614,22 @@ export default function App() {
                 onChange={onImportFile}
               />
             </label>
+            <label className="av-file-btn">
+              From recording
+              <input
+                type="file"
+                accept="audio/*,.m4a,.mp3,.wav,.aac,.webm"
+                aria-label="Import a voice recording"
+                onChange={onRecordingFile}
+              />
+            </label>
             {hasImportBackup ? (
               <Button label="Undo import" variant="quiet" onClick={restoreImportBackup} />
             ) : null}
           </div>
         }
       >
+        {recordingNote ? <p className="av-recording-note">{recordingNote}</p> : null}
         <div className="av-no-print">
           <Table
             columns={[
@@ -2690,6 +2893,15 @@ export default function App() {
                 onChange={onImportFile}
               />
             </label>
+            <label className="av-file-btn">
+              From recording
+              <input
+                type="file"
+                accept="audio/*,.m4a,.mp3,.wav,.aac,.webm"
+                aria-label="Import a voice recording"
+                onChange={onRecordingFile}
+              />
+            </label>
             {hasImportBackup ? (
               <Button label="Undo import" variant="quiet" onClick={restoreImportBackup} />
             ) : null}
@@ -2763,6 +2975,115 @@ export default function App() {
                 onClick={applyImport}
               />
               <Button label="Cancel" variant="quiet" onClick={() => setImportPlan(null)} />
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {recordingReview ? (
+        <div className="av-modal-back" role="presentation">
+          <div className="av-modal" role="dialog" aria-modal="true" aria-labelledby="recording-title">
+            <h2 id="recording-title">Review recording</h2>
+            <p>
+              Model {(recordingReview.modelBytes / (1024 * 1024)).toFixed(1)} MB · transcribed in{" "}
+              {recordingReview.seconds.toFixed(1)}s
+            </p>
+            <p className="av-recording-transcript">{recordingReview.transcript || "No words recognized."}</p>
+            <label className="field">
+              <span>Target set</span>
+              <select
+                value={recordingReview.targetSet}
+                onChange={(event) =>
+                  setRecordingReview({
+                    ...recordingReview,
+                    targetSet: event.target.value as SetId,
+                  })
+                }
+              >
+                {SET_IDS.map((setId: SetId) => (
+                  <option key={setId} value={setId}>
+                    {SET_LABELS[setId]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {recordingReview.calls.length === 0 ? <p>No stat calls were recognized.</p> : null}
+            <ul className="av-import-list">
+              {recordingReview.calls.map((call) => (
+                <li key={call.id} className="av-review-call">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={call.checked}
+                      onChange={(event) =>
+                        setRecordingReview({
+                          ...recordingReview,
+                          calls: recordingReview.calls.map((item) =>
+                            item.id === call.id ? { ...item, checked: event.target.checked } : item
+                          ),
+                        })
+                      }
+                    />
+                    {clock(call.start)}
+                  </label>
+                  <select
+                    aria-label="Player"
+                    value={call.playerId}
+                    onChange={(event) =>
+                      setRecordingReview({
+                        ...recordingReview,
+                        calls: recordingReview.calls.map((item) =>
+                          item.id === call.id ? { ...item, playerId: event.target.value } : item
+                        ),
+                      })
+                    }
+                  >
+                    {players.map((player: Player) => (
+                      <option key={player.id} value={player.id}>
+                        #{player.number} {player.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Stat"
+                    value={call.stat}
+                    onChange={(event) =>
+                      setRecordingReview({
+                        ...recordingReview,
+                        calls: recordingReview.calls.map((item) =>
+                          item.id === call.id ? { ...item, stat: event.target.value as StatKey } : item
+                        ),
+                      })
+                    }
+                  >
+                    {(Object.keys(STAT_LABELS) as StatKey[]).map((stat) => (
+                      <option key={stat} value={stat}>
+                        {STAT_LABELS[stat]}
+                      </option>
+                    ))}
+                  </select>
+                </li>
+              ))}
+            </ul>
+            {recordingReview.skipped.length > 0 ? (
+              <div>
+                <p>Skipped:</p>
+                <ul className="av-import-list">
+                  {recordingReview.skipped.map((skip) => (
+                    <li key={`${skip.start}-${skip.text}`}>
+                      {clock(skip.start)} {skip.text}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            <div className="av-sheet-actions">
+              <Button
+                label="Apply"
+                variant="primary"
+                disabled={!recordingReview.calls.some((call) => call.checked)}
+                onClick={applyRecording}
+              />
+              <Button label="Cancel" variant="quiet" onClick={() => setRecordingReview(null)} />
             </div>
           </div>
         </div>

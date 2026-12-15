@@ -401,9 +401,33 @@ h1::before {
   padding-left: 18px;
 }
 
-.av-import-warn {
+.av-import-warn,
+.av-recording-note {
   color: var(--text-danger);
   font-weight: 650;
+}
+
+.av-recording-note {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.av-recording-transcript {
+  white-space: pre-wrap;
+}
+
+.av-review-call {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.av-review-call select,
+.av-modal select {
+  min-height: 36px;
+  font: inherit;
 }
 
 .av-sr-option span:last-child {

@@ -235,5 +235,14 @@ assert.deepEqual(heard("Maddie dig"), ["p21:digs"]);
 assert.deepEqual(heard("ace Natalia"), ["p77:aces"]);
 assert.deepEqual(heard("Mikey kill Khloe dig"), ["p1:kills", "p3:digs"]);
 assert.deepEqual(heard("noise"), []);
+assert.deepEqual(heard("Mikaela serve receive three"), ["p1:sr3"]);
+assert.deepEqual(heard("Mikayla serve received three"), ["p1:sr3"]);
+assert.deepEqual(heard("Number four kill"), ["p4:kills"]);
+assert.deepEqual(heard("Bailey block plus one"), ["p4:blocks"]);
+assert.deepEqual(heard("Khloe ace"), ["p3:aces"]);
+assert.deepEqual(
+  heard("Mikaela serve receive three. Number four kill. Bailey block plus one. Khloe ace."),
+  ["p1:sr3", "p4:kills", "p4:blocks", "p3:aces"]
+);
 
 console.log("logic checks passed");
