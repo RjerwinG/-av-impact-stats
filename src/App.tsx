@@ -1,0 +1,2271 @@
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  Button,
+  CodeBlock,
+  Input,
+  Metrics,
+  Page,
+  Rows,
+  Section,
+  Table,
+  Text,
+  useGrokTheme,
+  type TableCell,
+} from "./ui";
+
+const STORAGE_KEY = "av-impact-stats-v1";
+
+function loadSaved(): Record<string, unknown> | null {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+const SAVED = loadSaved();
+
+type StatKey =
+  | "kills"
+  | "errors"
+  | "inPlay"
+  | "assists"
+  | "digs"
+  | "blocks"
+  | "sr"
+  | "sre"
+  | "aces"
+  | "serveInPlay"
+  | "serveErrors";
+type SetView = "set1" | "set2" | "set3" | "set4" | "set5" | "match";
+type SetId = "set1" | "set2" | "set3" | "set4" | "set5";
+
+interface Player {
+  id: string;
+  number: string;
+  name: string;
+  onCourt: boolean;
+}
+
+interface StatLine {
+  kills: number;
+  errors: number;
+  inPlay: number;
+  assists: number;
+  digs: number;
+  blocks: number;
+  sr: number;
+  sre: number;
+  aces: number;
+  serveInPlay: number;
+  serveErrors: number;
+}
+
+interface HistoryEntry {
+  setId: SetId;
+  playerId: string;
+  stat: StatKey;
+  playerLabel: string;
+}
+
+type StatsBySet = Record<SetId, Record<string, StatLine>>;
+
+const MAX_ON_COURT = 6;
+const SET_IDS: SetId[] = ["set1", "set2", "set3", "set4", "set5"];
+
+const SET_COLORS: Record<SetView, string> = {
+  set1: "#2563EB",
+  set2: "#16A34A",
+  set3: "#EA580C",
+  set4: "#9333EA",
+  set5: "#DC2626",
+  match: "#334155",
+};
+
+const SET_LABELS: Record<SetView, string> = {
+  set1: "Set 1",
+  set2: "Set 2",
+  set3: "Set 3",
+  set4: "Set 4",
+  set5: "Set 5",
+  match: "Match",
+};
+
+const STAT_LABELS: Record<StatKey, string> = {
+  kills: "Kill",
+  errors: "Atk Err",
+  inPlay: "In-Play",
+  assists: "Assist",
+  digs: "Dig",
+  blocks: "Block",
+  sr: "SR",
+  sre: "SRE",
+  aces: "Ace",
+  serveInPlay: "Srv In",
+  serveErrors: "Srv Err",
+};
+
+const EMPTY_LINE: StatLine = {
+  kills: 0,
+  errors: 0,
+  inPlay: 0,
+  assists: 0,
+  digs: 0,
+  blocks: 0,
+  sr: 0,
+  sre: 0,
+  aces: 0,
+  serveInPlay: 0,
+  serveErrors: 0,
+};
+
+const STAT_KEYS: StatKey[] = Object.keys(EMPTY_LINE) as StatKey[];
+
+function sanitizeLine(raw: unknown): StatLine {
+  const line: StatLine = { ...EMPTY_LINE };
+  if (!raw || typeof raw !== "object") return line;
+  const rec = raw as Record<string, unknown>;
+  for (const key of STAT_KEYS) {
+    const v = rec[key];
+    if (typeof v === "number" && Number.isFinite(v) && v >= 0) line[key] = v;
+  }
+  return line;
+}
+
+function sanitizeHistory(raw: unknown): HistoryEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return (raw as HistoryEntry[]).filter(
+    (e: HistoryEntry) =>
+      e &&
+      typeof e === "object" &&
+      SET_IDS.includes(e.setId) &&
+      typeof e.playerId === "string" &&
+      STAT_KEYS.includes(e.stat)
+  );
+}
+
+const DEFAULT_PLAYERS: Player[] = [
+  { id: "p1", number: "1", name: "Mikaela Rae Garcia", onCourt: true },
+  { id: "p2", number: "2", name: "Sa’mya Ritchie", onCourt: true },
+  { id: "p3", number: "3", name: "Khloe Holeman", onCourt: true },
+  { id: "p4", number: "4", name: "Bailey Lewis", onCourt: true },
+  { id: "p5", number: "5", name: "Brenna McBryde", onCourt: true },
+  { id: "p6", number: "6", name: "Aubrey Haubruge", onCourt: true },
+  { id: "p8", number: "8", name: "Leila Parkhurst", onCourt: false },
+  { id: "p10", number: "10", name: "Carine Chikwelu", onCourt: false },
+  { id: "p21", number: "21", name: "Madison Rothgery", onCourt: false },
+  { id: "p22", number: "22", name: "Kaci Burton", onCourt: false },
+  { id: "p77", number: "77", name: "Natalia Serrano", onCourt: false },
+];
+
+function createEmptyStats(): StatsBySet {
+  return {
+    set1: {},
+    set2: {},
+    set3: {},
+    set4: {},
+    set5: {},
+  };
+}
+
+function getLine(map: Record<string, StatLine>, playerId: string): StatLine {
+  return map[playerId] ?? EMPTY_LINE;
+}
+
+function sumLines(lines: StatLine[]): StatLine {
+  return lines.reduce<StatLine>(
+    (acc: StatLine, cur: StatLine) => ({
+      kills: acc.kills + cur.kills,
+      errors: acc.errors + cur.errors,
+      inPlay: acc.inPlay + cur.inPlay,
+      assists: acc.assists + cur.assists,
+      digs: acc.digs + cur.digs,
+      blocks: acc.blocks + cur.blocks,
+      sr: acc.sr + cur.sr,
+      sre: acc.sre + cur.sre,
+      aces: acc.aces + cur.aces,
+      serveInPlay: acc.serveInPlay + cur.serveInPlay,
+      serveErrors: acc.serveErrors + cur.serveErrors,
+    }),
+    EMPTY_LINE
+  );
+}
+
+function totalAttempts(line: StatLine): number {
+  return line.kills + line.errors + line.inPlay;
+}
+
+function formatHitPct(kills: number, errors: number, attempts: number): string {
+  if (attempts === 0) return ".000";
+  const pct = (kills - errors) / attempts;
+  const sign = pct < 0 ? "-" : "";
+  const abs = Math.abs(pct);
+  if (abs >= 1) return `${sign}${abs.toFixed(3)}`;
+  return `${sign}${abs.toFixed(3).slice(1)}`;
+}
+
+function formatSrPct(sr: number, sre: number): string {
+  const total = sr + sre;
+  if (total === 0) return "-";
+  return `${Math.round((sr / total) * 100)}%`;
+}
+
+function formatServePct(aces: number, serveInPlay: number, serveErrors: number): string {
+  const total = aces + serveInPlay + serveErrors;
+  if (total === 0) return "—";
+  return `${Math.round(((aces + serveInPlay) / total) * 100)}%`;
+}
+
+function hitPctTone(
+  kills: number,
+  errors: number,
+  attempts: number
+): "success" | "danger" | undefined {
+  if (attempts < 3) return undefined;
+  const pct = (kills - errors) / attempts;
+  if (pct >= 0.25) return "success";
+  if (pct < 0) return "danger";
+  return undefined;
+}
+
+function playerTag(p: Player): string {
+  return p.number ? `#${p.number} ${p.name}` : p.name;
+}
+
+const PLAYER_COLORS: string[] = [
+  "#E53935",
+  "#1E88E5",
+  "#43A047",
+  "#FB8C00",
+  "#8E24AA",
+  "#00ACC1",
+  "#F4C20D",
+  "#D81B60",
+  "#6D4C41",
+  "#3949AB",
+  "#7CB342",
+  "#546E7A",
+];
+
+const DEFAULT_ORDER: string[] = DEFAULT_PLAYERS.map((p: Player) => p.id);
+
+function colorFor(playerId: string): string {
+  const idx = DEFAULT_ORDER.indexOf(playerId);
+  if (idx >= 0) return PLAYER_COLORS[idx % PLAYER_COLORS.length];
+  let hash = 0;
+  for (let i = 0; i < playerId.length; i++) {
+    hash = (hash * 31 + playerId.charCodeAt(i)) >>> 0;
+  }
+  return PLAYER_COLORS[hash % PLAYER_COLORS.length];
+}
+
+interface VoiceAlt {
+  transcript: string;
+}
+interface VoiceResult {
+  isFinal: boolean;
+  length: number;
+  [index: number]: VoiceAlt;
+}
+interface VoiceEvent {
+  resultIndex: number;
+  results: { length: number; [index: number]: VoiceResult };
+}
+interface VoiceErrorEvent {
+  error: string;
+  message?: string;
+}
+interface PermissionsLike {
+  query: (d: { name: string }) => Promise<{ state: string }>;
+}
+interface VoiceRecognition {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((e: VoiceEvent) => void) | null;
+  onerror: ((e: VoiceErrorEvent) => void) | null;
+  onend: (() => void) | null;
+  onstart: (() => void) | null;
+  onaudiostart: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+interface VoiceWindow {
+  SpeechRecognition?: new () => VoiceRecognition;
+  webkitSpeechRecognition?: new () => VoiceRecognition;
+}
+interface VoiceHit {
+  player: Player;
+  key: StatKey;
+  spoken: string;
+}
+
+const VOICE_LABELS: Record<StatKey, string> = {
+  kills: "Kill",
+  errors: "Attack Error",
+  inPlay: "Attack In-Play",
+  assists: "Assist",
+  digs: "Dig",
+  blocks: "Block",
+  sr: "Serve Receive",
+  sre: "SR Error",
+  aces: "Ace",
+  serveInPlay: "Serve In-Play",
+  serveErrors: "Serve Error",
+};
+
+const VOICE_NICKNAMES: Record<string, string[]> = {
+  p1: ["mikey", "mikaela", "rae", "ray", "kaela"],
+  p2: ["samya", "somya"],
+  p3: ["chloe", "khloe"],
+  p5: ["brenna", "brena", "mcbride"],
+  p8: ["layla", "leila"],
+  p10: ["karine", "corinne", "carine"],
+  p21: ["maddie", "madison"],
+  p22: ["casey", "kaci", "kc"],
+  p77: ["natalie", "talia"],
+};
+
+const VOICE_NUMBER_WORDS: Record<string, string> = {
+  one: "1",
+  two: "2",
+  three: "3",
+  four: "4",
+  five: "5",
+  six: "6",
+  eight: "8",
+  ten: "10",
+};
+
+const VOICE_STAT_PHRASES: { words: string[]; key: StatKey }[] = (
+  [
+    ["serve receive error", "sre"],
+    ["receive error", "sre"],
+    ["s r e", "sre"],
+    ["sre", "sre"],
+    ["serve receive", "sr"],
+    ["s r", "sr"],
+    ["sr", "sr"],
+    ["pass", "sr"],
+    ["serve in play", "serveInPlay"],
+    ["serve inplay", "serveInPlay"],
+    ["serve in", "serveInPlay"],
+    ["serve ace", "aces"],
+    ["ace", "aces"],
+    ["aces", "aces"],
+    ["serve error", "serveErrors"],
+    ["error serve", "serveErrors"],
+    ["attack kill", "kills"],
+    ["kill", "kills"],
+    ["kills", "kills"],
+    ["attack error", "errors"],
+    ["attack in play", "inPlay"],
+    ["attack inplay", "inPlay"],
+    ["dig", "digs"],
+    ["digs", "digs"],
+    ["block", "blocks"],
+    ["blocks", "blocks"],
+    ["assist", "assists"],
+  ] as [string, StatKey][]
+)
+  .map((p: [string, StatKey]) => ({ words: p[0].split(" "), key: p[1] }))
+  .sort(
+    (a: { words: string[] }, b: { words: string[] }) =>
+      b.words.length - a.words.length
+  );
+
+function normalizeSpeech(raw: string): string[] {
+  let t = raw
+    .toLowerCase()
+    .replace(/['\u2019`]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  t = t
+    .replace(/\btwenty one\b/g, "21")
+    .replace(/\btwenty two\b/g, "22")
+    .replace(/\bseventy seven\b/g, "77");
+  return t
+    .split(" ")
+    .filter((w: string) => w.length > 0)
+    .map((w: string) => VOICE_NUMBER_WORDS[w] ?? w);
+}
+
+function levenshtein(a: string, b: string): number {
+  if (a === b) return 0;
+  const prev: number[] = [];
+  for (let j = 0; j <= b.length; j++) prev.push(j);
+  for (let i = 1; i <= a.length; i++) {
+    let diag = prev[0];
+    prev[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = prev[j];
+      prev[j] = Math.min(
+        prev[j] + 1,
+        prev[j - 1] + 1,
+        diag + (a[i - 1] === b[j - 1] ? 0 : 1)
+      );
+      diag = tmp;
+    }
+  }
+  return prev[b.length];
+}
+
+function voiceAliases(p: Player): string[] {
+  const set: string[] = [];
+  const add = (w: string) => {
+    if (w.length >= 2 && set.indexOf(w) === -1) set.push(w);
+  };
+  p.name
+    .toLowerCase()
+    .replace(/['\u2019`]/g, "")
+    .split(/[^a-z0-9]+/)
+    .forEach(add);
+  (VOICE_NICKNAMES[p.id] ?? []).forEach(add);
+  return set;
+}
+
+function matchVoicePlayer(token: string, players: Player[]): Player | null {
+  if (/^[0-9]+$/.test(token)) {
+    return players.find((p: Player) => p.number.trim() === token) ?? null;
+  }
+  const exact = players.find((p: Player) => voiceAliases(p).indexOf(token) !== -1);
+  if (exact) return exact;
+  if (token.length < 4) return null;
+  let best: Player | null = null;
+  let tie = false;
+  for (const p of players) {
+    for (const a of voiceAliases(p)) {
+      if (a.length < 4) continue;
+      if (levenshtein(token, a) <= 1) {
+        if (!best) best = p;
+        else if (best.id !== p.id) tie = true;
+      }
+    }
+  }
+  return tie ? null : best;
+}
+
+function parseVoice(text: string, players: Player[]): VoiceHit[] {
+  const words = normalizeSpeech(text);
+  const hits: VoiceHit[] = [];
+  let pending: { player: Player; spoken: string } | null = null;
+  let pendingStat: StatKey | null = null;
+  let i = 0;
+  while (i < words.length) {
+    let matchedStat = false;
+    for (const ph of VOICE_STAT_PHRASES) {
+      if (
+        i + ph.words.length <= words.length &&
+        ph.words.every((w: string, j: number) => words[i + j] === w)
+      ) {
+        matchedStat = true;
+        i += ph.words.length;
+        if (pending) {
+          hits.push({ player: pending.player, key: ph.key, spoken: pending.spoken });
+          pending = null;
+        } else {
+          pendingStat = ph.key;
+        }
+        break;
+      }
+    }
+    if (matchedStat) continue;
+    const p = matchVoicePlayer(words[i], players);
+    if (p) {
+      const spoken = /^[0-9]+$/.test(words[i])
+        ? p.name.split(" ")[0]
+        : words[i].charAt(0).toUpperCase() + words[i].slice(1);
+      if (pendingStat) {
+        hits.push({ player: p, key: pendingStat, spoken });
+        pendingStat = null;
+        pending = null;
+      } else {
+        pending = { player: p, spoken };
+      }
+    }
+    i++;
+  }
+  return hits;
+}
+
+export default function App() {
+  const theme = useGrokTheme();
+
+  const [matchLabel, setMatchLabel] = useState<string>(
+    typeof SAVED?.matchLabel === "string" ? (SAVED.matchLabel as string) : "AV Impact vs. Opponent"
+  );
+  const [activeView, setActiveView] = useState<SetView>(
+    typeof SAVED?.activeView === "string" ? (SAVED.activeView as SetView) : "set1"
+  );
+  const [players, setPlayers] = useState<Player[]>(
+    Array.isArray(SAVED?.players) ? (SAVED.players as Player[]) : DEFAULT_PLAYERS
+  );
+  const [stats, setStats] = useState<StatsBySet>(() => {
+    const s = SAVED?.stats;
+    if (!s || typeof s !== "object") return createEmptyStats();
+    const base = createEmptyStats();
+    const rec = s as Record<string, Record<string, Partial<StatLine>>>;
+    for (const sid of SET_IDS) {
+      const setMap: Record<string, unknown> =
+        rec[sid] && typeof rec[sid] === "object" ? rec[sid] : {};
+      for (const pid of Object.keys(setMap)) {
+        base[sid][pid] = sanitizeLine(setMap[pid]);
+      }
+    }
+    return base;
+  });
+  const [history, setHistory] = useState<HistoryEntry[]>(
+    sanitizeHistory(SAVED?.history)
+  );
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ matchLabel, activeView, players, stats, history })
+      );
+    } catch {
+      // storage unavailable; nothing to do
+    }
+  }, [matchLabel, activeView, players, stats, history]);
+
+  const [subbingOutId, setSubbingOutId] = useState<string | null>(null);
+  const [subbingInId, setSubbingInId] = useState<string | null>(null);
+
+  const [newNumber, setNewNumber] = useState<string>("");
+  const [newName, setNewName] = useState<string>("");
+  const [copied, setCopied] = useState<boolean>(false);
+
+  const isMatchView = activeView === "match";
+
+  const onCourtPlayers = useMemo<Player[]>(
+    () => players.filter((p: Player) => p.onCourt),
+    [players]
+  );
+
+  const benchPlayers = useMemo<Player[]>(
+    () => players.filter((p: Player) => !p.onCourt),
+    [players]
+  );
+
+  const courtIsFull = onCourtPlayers.length >= MAX_ON_COURT;
+
+  const subbingOutPlayer = useMemo<Player | null>(
+    () => players.find((p: Player) => p.id === subbingOutId) ?? null,
+    [players, subbingOutId]
+  );
+
+  const subbingInPlayer = useMemo<Player | null>(
+    () => players.find((p: Player) => p.id === subbingInId) ?? null,
+    [players, subbingInId]
+  );
+
+  const getPlayerLineForView = (playerId: string, view: SetView): StatLine => {
+    if (view !== "match") {
+      return getLine(stats[view], playerId);
+    }
+    return sumLines(SET_IDS.map((sid: SetId) => getLine(stats[sid], playerId)));
+  };
+
+  const viewTotals = useMemo<StatLine>(() => {
+    return sumLines(
+      players.map((p: Player) => getPlayerLineForView(p.id, activeView))
+    );
+  }, [players, stats, activeView]);
+
+  const viewAttempts = totalAttempts(viewTotals);
+  const viewHitPct = formatHitPct(
+    viewTotals.kills,
+    viewTotals.errors,
+    viewAttempts
+  );
+  const viewSrPct = formatSrPct(viewTotals.sr, viewTotals.sre);
+  const viewServePct = formatServePct(
+    viewTotals.aces,
+    viewTotals.serveInPlay,
+    viewTotals.serveErrors
+  );
+
+  const recordTap = (player: Player, stat: StatKey) => {
+    if (isMatchView) return;
+    const targetSet = activeView;
+    setStats((prev: StatsBySet) => {
+      const setMap = prev[targetSet];
+      const existing = setMap[player.id] ?? EMPTY_LINE;
+      return {
+        ...prev,
+        [targetSet]: {
+          ...setMap,
+          [player.id]: {
+            ...existing,
+            [stat]: existing[stat] + 1,
+          },
+        },
+      };
+    });
+    setHistory((prev: HistoryEntry[]) => [
+      ...prev,
+      {
+        setId: targetSet,
+        playerId: player.id,
+        stat,
+        playerLabel: playerTag(player),
+      },
+    ]);
+  };
+
+  const [voiceOn, setVoiceOn] = useState<boolean>(false);
+  const [voiceToast, setVoiceToast] = useState<string | null>(null);
+  const [voiceTone, setVoiceTone] = useState<"ok" | "info" | "warn">("ok");
+  const [voiceStatus, setVoiceStatus] = useState<string>("Voice off");
+  const [voiceMicPerm, setVoiceMicPerm] = useState<string>("");
+  const wantListeningRef = useRef<boolean>(false);
+  const recognitionRef = useRef<VoiceRecognition | null>(null);
+  const voiceTimerRef = useRef<number | undefined>(undefined);
+  const restartTimerRef = useRef<number | undefined>(undefined);
+  const watchdogRef = useRef<number | undefined>(undefined);
+  const applyRef = useRef<(t: string) => void>(() => undefined);
+  const voiceToastRef = useRef<(m: string, tone: "ok" | "info" | "warn", ms: number) => void>(
+    () => undefined
+  );
+  const sessionHadResultRef = useRef<boolean>(false);
+  const noResultEndsRef = useRef<number[]>([]);
+
+  voiceToastRef.current = (msg: string, tone: "ok" | "info" | "warn", ms: number) => {
+    setVoiceToast(msg);
+    setVoiceTone(tone);
+    clearTimeout(voiceTimerRef.current);
+    voiceTimerRef.current = setTimeout(() => setVoiceToast(null), ms);
+  };
+
+  const errText = (e: unknown): string => {
+    if (e && typeof e === "object") {
+      const o = e as { name?: string; message?: string };
+      return `${o.name ?? "Error"}: ${o.message ?? ""}`;
+    }
+    return String(e);
+  };
+
+  const checkMicPermission = () => {
+    try {
+      const nav = navigator as unknown as { permissions?: PermissionsLike };
+      if (!nav.permissions || typeof nav.permissions.query !== "function") {
+        setVoiceMicPerm("mic permission: unknown");
+        return;
+      }
+      nav.permissions
+        .query({ name: "microphone" })
+        .then((p: { state: string }) => setVoiceMicPerm(`mic permission: ${p.state}`))
+        .catch(() => setVoiceMicPerm("mic permission: unknown"));
+    } catch {
+      setVoiceMicPerm("mic permission: unknown");
+    }
+  };
+
+  const clearWatchdog = () => clearTimeout(watchdogRef.current);
+
+  // Latest parse/apply function, read through a ref so recognition handlers never see stale state.
+  applyRef.current = (transcript: string) => {
+    try {
+      const hits = parseVoice(transcript, players);
+      if (hits.length === 0) {
+        const t = transcript.trim();
+        if (t) voiceToastRef.current(`Didn't catch that: ${t.slice(0, 40)}`, "info", 1800);
+        return;
+      }
+      if (isMatchView) {
+        voiceToastRef.current("Match Total is view-only. Pick S-1 to S-5 to record.", "warn", 2500);
+        return;
+      }
+      for (const h of hits) recordTap(h.player, h.key);
+      voiceToastRef.current(
+        hits.map((h: VoiceHit) => `${h.spoken} — ${VOICE_LABELS[h.key]}`).join(" · "),
+        "ok",
+        2000
+      );
+    } catch {
+      // ignore anything unexpected; voice must never break the page
+    }
+  };
+
+  const stopVoice = () => {
+    wantListeningRef.current = false;
+    setVoiceOn(false);
+    clearTimeout(restartTimerRef.current);
+    clearWatchdog();
+    const rec = recognitionRef.current;
+    if (rec) {
+      try {
+        rec.abort();
+      } catch {
+        try {
+          rec.stop();
+        } catch {
+          // ignore
+        }
+      }
+    }
+  };
+
+  const failVoice = (msg: string) => {
+    stopVoice();
+    setVoiceStatus(msg);
+    voiceToastRef.current(msg, "warn", 5000);
+  };
+
+  // Creates the single recognition instance once and attaches handlers once.
+  const getRecognition = (): VoiceRecognition | null => {
+    if (recognitionRef.current) return recognitionRef.current;
+    if (typeof window === "undefined") return null;
+    const w = window as unknown as VoiceWindow;
+    const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!Ctor) return null;
+    const rec: VoiceRecognition = new Ctor();
+    rec.continuous = true;
+    rec.interimResults = false;
+    rec.lang = "en-US";
+    const started = () => {
+      clearWatchdog();
+      if (wantListeningRef.current) setVoiceStatus("Listening…");
+    };
+    rec.onstart = started;
+    rec.onaudiostart = started;
+    rec.onresult = (ev: VoiceEvent) => {
+      clearWatchdog();
+      try {
+        for (let i = ev.resultIndex; i < ev.results.length; i++) {
+          const res = ev.results[i];
+          if (res && res.isFinal && res[0]) {
+            sessionHadResultRef.current = true;
+            noResultEndsRef.current = [];
+            setVoiceStatus(`Heard: ${res[0].transcript}`);
+            applyRef.current(res[0].transcript);
+          }
+        }
+      } catch {
+        // ignore
+      }
+    };
+    rec.onerror = (ev: VoiceErrorEvent) => {
+      clearWatchdog();
+      const code = ev && ev.error ? ev.error : "unknown";
+      const detail = ev && ev.message ? ` ${ev.message}` : "";
+      if (code === "not-allowed" || code === "service-not-allowed") {
+        failVoice("Mic blocked — allow microphone for this site in browser settings");
+        setVoiceStatus(`Mic blocked — allow microphone for this site in browser settings (Error: ${code}${detail})`);
+      } else if (code === "audio-capture") {
+        failVoice("No microphone found. Voice mode is off.");
+        setVoiceStatus(`Error: ${code}${detail} — no microphone found. Voice mode is off.`);
+      } else {
+        // "no-speech", "aborted", "network" and others are transient: let onend restart.
+        setVoiceStatus(`Error: ${code}${detail}`);
+      }
+    };
+    rec.onend = () => {
+      if (!wantListeningRef.current) return;
+      const now = Date.now();
+      if (!sessionHadResultRef.current) {
+        noResultEndsRef.current = noResultEndsRef.current.filter((t: number) => now - t < 10000);
+        noResultEndsRef.current.push(now);
+        if (noResultEndsRef.current.length > 8) {
+          noResultEndsRef.current = [];
+          failVoice("Voice listening keeps stopping, so it's off. Tap Voice to try again.");
+          return;
+        }
+      }
+      setVoiceStatus("Restarting…");
+      clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = setTimeout(() => {
+        if (!wantListeningRef.current) return;
+        sessionHadResultRef.current = false;
+        try {
+          rec.start();
+        } catch {
+          // InvalidStateError: already started; ignore
+        }
+      }, 250);
+    };
+    recognitionRef.current = rec;
+    return rec;
+  };
+
+  // Runs from the toggle tap (a user gesture), so the mic permission prompt appears once.
+  const toggleVoice = () => {
+    setVoiceStatus("Tap received…");
+    try {
+      if (wantListeningRef.current) {
+        stopVoice();
+        setVoiceStatus("Voice off");
+        return;
+      }
+      checkMicPermission();
+      if (typeof window !== "undefined" && window.isSecureContext === false) {
+        setVoiceStatus("Needs HTTPS");
+        voiceToastRef.current("Needs HTTPS for microphone access.", "warn", 5000);
+        return;
+      }
+      setVoiceStatus("Starting…");
+      let rec: VoiceRecognition | null = null;
+      try {
+        rec = getRecognition();
+      } catch (e) {
+        setVoiceStatus(`Error: ${errText(e)}`);
+        return;
+      }
+      if (!rec) {
+        setVoiceStatus("Not supported in this browser — try Chrome (Android/desktop) or Safari 14.5+");
+        voiceToastRef.current(
+          "Not supported in this browser — try Chrome (Android/desktop) or Safari 14.5+.",
+          "warn",
+          5000
+        );
+        return;
+      }
+      const r = rec;
+      wantListeningRef.current = true;
+      setVoiceOn(true);
+      sessionHadResultRef.current = false;
+      noResultEndsRef.current = [];
+      clearTimeout(restartTimerRef.current);
+      clearWatchdog();
+      try {
+        r.start();
+      } catch (e) {
+        const name = e && typeof e === "object" ? (e as { name?: string }).name : "";
+        if (name !== "InvalidStateError") {
+          wantListeningRef.current = false;
+          setVoiceOn(false);
+          setVoiceStatus(`Error: ${errText(e)}`);
+          return;
+        }
+      }
+      watchdogRef.current = setTimeout(() => {
+        if (wantListeningRef.current) {
+          setVoiceStatus(
+            "No response from speech service — mic may be blocked by the page viewer. Try opening the link directly in Chrome or Safari."
+          );
+        }
+      }, 3000);
+    } catch (e) {
+      setVoiceStatus(`Error: ${errText(e)}`);
+    }
+  };
+
+  // Stop on unmount.
+  useEffect(() => {
+    return () => {
+      wantListeningRef.current = false;
+      clearTimeout(restartTimerRef.current);
+      clearTimeout(voiceTimerRef.current);
+      clearTimeout(watchdogRef.current);
+      const rec = recognitionRef.current;
+      if (rec) {
+        rec.onresult = null;
+        rec.onerror = null;
+        rec.onend = null;
+        rec.onstart = null;
+        rec.onaudiostart = null;
+        try {
+          rec.abort();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, []);
+
+  const undoLast = () => {
+    if (history.length === 0) return;
+    const last = history[history.length - 1];
+    setStats((prev: StatsBySet) => {
+      const setMap = prev[last.setId];
+      const existing = setMap[last.playerId] ?? EMPTY_LINE;
+      const nextVal = Math.max(0, existing[last.stat] - 1);
+      return {
+        ...prev,
+        [last.setId]: {
+          ...setMap,
+          [last.playerId]: {
+            ...existing,
+            [last.stat]: nextVal,
+          },
+        },
+      };
+    });
+    setHistory((prev: HistoryEntry[]) => prev.slice(0, -1));
+  };
+
+  const resetCurrentSet = () => {
+    if (isMatchView) {
+      setStats(createEmptyStats());
+      setHistory([]);
+      return;
+    }
+    const targetSet = activeView;
+    setStats((prev: StatsBySet) => ({
+      ...prev,
+      [targetSet]: {},
+    }));
+    setHistory((prev: HistoryEntry[]) =>
+      prev.filter((entry: HistoryEntry) => entry.setId !== targetSet)
+    );
+  };
+
+  const performSwap = (outId: string, inId: string) => {
+    setPlayers((prev: Player[]) => {
+      const outIdx = prev.findIndex((p: Player) => p.id === outId);
+      const inIdx = prev.findIndex((p: Player) => p.id === inId);
+      if (outIdx === -1 || inIdx === -1) return prev;
+      const next = [...prev];
+      const outPlayer: Player = { ...next[outIdx], onCourt: false };
+      const inPlayer: Player = { ...next[inIdx], onCourt: true };
+      next[outIdx] = inPlayer;
+      next[inIdx] = outPlayer;
+      return next;
+    });
+    setSubbingOutId(null);
+    setSubbingInId(null);
+  };
+
+  const movePlayerLineupStatus = (id: string, toCourt: boolean) => {
+    if (toCourt && courtIsFull) return;
+    setPlayers((prev: Player[]) =>
+      prev.map((p: Player) => (p.id === id ? { ...p, onCourt: toCourt } : p))
+    );
+    if (subbingOutId === id) setSubbingOutId(null);
+    if (subbingInId === id) setSubbingInId(null);
+  };
+
+  const handleOnCourtSubClick = (courtPlayerId: string) => {
+    if (subbingInId) {
+      performSwap(courtPlayerId, subbingInId);
+      return;
+    }
+    setSubbingInId(null);
+    setSubbingOutId((prev: string | null) =>
+      prev === courtPlayerId ? null : courtPlayerId
+    );
+  };
+
+  const handleBenchSubClick = (benchPlayerId: string) => {
+    if (subbingOutId) {
+      performSwap(subbingOutId, benchPlayerId);
+      return;
+    }
+    if (!courtIsFull) {
+      movePlayerLineupStatus(benchPlayerId, true);
+      return;
+    }
+    setSubbingOutId(null);
+    setSubbingInId((prev: string | null) =>
+      prev === benchPlayerId ? null : benchPlayerId
+    );
+  };
+
+  const addPlayer = (toCourt: boolean) => {
+    const trimmedName = newName.trim();
+    const trimmedNum = newNumber.trim();
+    if (!trimmedName && !trimmedNum) return;
+    const placeOnCourt = toCourt && !courtIsFull;
+    const id = `p${Date.now()}`;
+    setPlayers((prev: Player[]) => [
+      ...prev,
+      {
+        id,
+        number: trimmedNum || String(prev.length + 1),
+        name: trimmedName || `Player ${trimmedNum || prev.length + 1}`,
+        onCourt: placeOnCourt,
+      },
+    ]);
+    setNewNumber("");
+    setNewName("");
+  };
+
+  const updatePlayer = (id: string, field: "number" | "name", value: string) => {
+    setPlayers((prev: Player[]) =>
+      prev.map((p: Player) => (p.id === id ? { ...p, [field]: value } : p))
+    );
+  };
+
+  const removePlayer = (id: string) => {
+    if (players.length <= 1) return;
+    setPlayers((prev: Player[]) => prev.filter((p: Player) => p.id !== id));
+    if (subbingOutId === id) setSubbingOutId(null);
+    if (subbingInId === id) setSubbingInId(null);
+  };
+
+  const csvText = useMemo<string>(() => {
+    const header =
+      "Player,#,Status,Kills,Attack Errors,In-Play,Total Attempts,Hit %,Assists,Digs,Blocks,SR,SR Errors,SR %,Serve In-Play,Aces,Serve Errors,Serve %";
+    const lines = players.map((p: Player) => {
+      const line = getPlayerLineForView(p.id, "match");
+      const ta = totalAttempts(line);
+      const pct = formatHitPct(line.kills, line.errors, ta);
+      const srPct = formatSrPct(line.sr, line.sre);
+      const servePct = formatServePct(line.aces, line.serveInPlay, line.serveErrors);
+      const safeName = p.name.includes(",") ? `"${p.name}"` : p.name;
+      const status = p.onCourt ? "On Court" : "Bench";
+      return `${safeName},${p.number},${status},${line.kills},${line.errors},${line.inPlay},${ta},${pct},${line.assists},${line.digs},${line.blocks},${line.sr},${line.sre},${srPct},${line.serveInPlay},${line.aces},${line.serveErrors},${servePct}`;
+    });
+    const matchTotals = sumLines(
+      players.map((p: Player) => getPlayerLineForView(p.id, "match"))
+    );
+    const totalTa = totalAttempts(matchTotals);
+    const totalPct = formatHitPct(
+      matchTotals.kills,
+      matchTotals.errors,
+      totalTa
+    );
+    const totalSrPct = formatSrPct(matchTotals.sr, matchTotals.sre);
+    const totalServePct = formatServePct(
+      matchTotals.aces,
+      matchTotals.serveInPlay,
+      matchTotals.serveErrors
+    );
+    lines.push(
+      `TEAM TOTAL,,,${matchTotals.kills},${matchTotals.errors},${matchTotals.inPlay},${totalTa},${totalPct},${matchTotals.assists},${matchTotals.digs},${matchTotals.blocks},${matchTotals.sr},${matchTotals.sre},${totalSrPct},${matchTotals.serveInPlay},${matchTotals.aces},${matchTotals.serveErrors},${totalServePct}`
+    );
+    return `# ${matchLabel}\n${header}\n${lines.join("\n")}`;
+  }, [players, stats, matchLabel]);
+
+  const copyCsv = () => {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      navigator.clipboard.writeText(csvText).then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      });
+    }
+  };
+
+  const printStatSheet = () => {
+    if (typeof window !== "undefined" && typeof window.print === "function") {
+      window.print();
+    }
+  };
+
+  const hasSetStats = (sid: SetId): boolean => {
+    const totals = sumLines(
+      players.map((p: Player) => getLine(stats[sid], p.id))
+    );
+    return (
+      totals.kills > 0 ||
+      totals.errors > 0 ||
+      totals.inPlay > 0 ||
+      totals.assists > 0 ||
+      totals.digs > 0 ||
+      totals.blocks > 0 ||
+      totals.sr > 0 ||
+      totals.sre > 0 ||
+      totals.aces > 0 ||
+      totals.serveInPlay > 0 ||
+      totals.serveErrors > 0
+    );
+  };
+
+  const playedSets = SET_IDS.filter((sid: SetId) => hasSetStats(sid));
+
+  const lastEntry = history.length > 0 ? history[history.length - 1] : null;
+
+  const boxScoreRows: TableCell[][] = players.map((p: Player) => {
+    const line = getPlayerLineForView(p.id, activeView);
+    const ta = totalAttempts(line);
+    const pct = formatHitPct(line.kills, line.errors, ta);
+    const tone = hitPctTone(line.kills, line.errors, ta);
+    return [
+      p.number ? `#${p.number}` : "-",
+      p.onCourt ? p.name : `${p.name} (Bench)`,
+      String(line.kills),
+      String(line.errors),
+      String(ta),
+      tone ? { text: pct, tone } : pct,
+      String(line.assists),
+      String(line.digs),
+      String(line.blocks),
+      String(line.sr),
+      String(line.sre),
+      formatSrPct(line.sr, line.sre),
+      String(line.serveInPlay),
+      String(line.aces),
+      String(line.serveErrors),
+      formatServePct(line.aces, line.serveInPlay, line.serveErrors),
+    ];
+  });
+
+  const totalTone = hitPctTone(
+    viewTotals.kills,
+    viewTotals.errors,
+    viewAttempts
+  );
+  boxScoreRows.push([
+    "",
+    "Team Total",
+    String(viewTotals.kills),
+    String(viewTotals.errors),
+    String(viewAttempts),
+    totalTone ? { text: viewHitPct, tone: totalTone } : viewHitPct,
+    String(viewTotals.assists),
+    String(viewTotals.digs),
+    String(viewTotals.blocks),
+    String(viewTotals.sr),
+    String(viewTotals.sre),
+    viewSrPct,
+    String(viewTotals.serveInPlay),
+    String(viewTotals.aces),
+    String(viewTotals.serveErrors),
+    viewServePct,
+  ]);
+
+  const boardRowStyle: CSSProperties = {
+    display: "grid",
+    gridTemplateColumns:
+      "minmax(150px, 1.35fr) minmax(250px, 4fr) minmax(130px, 2fr) minmax(130px, 2fr) minmax(190px, 3fr) minmax(74px, 0.75fr)",
+    gap: 8,
+    alignItems: "center",
+    padding: "10px 6px",
+    borderBottom: `1px solid ${theme.border.subtle}`,
+  };
+
+  const groupGrid = (cols: number, withDivider: boolean): CSSProperties => ({
+    display: "grid",
+    gridTemplateColumns: `repeat(${cols}, minmax(56px, 1fr))`,
+    gap: 6,
+    borderLeft: withDivider ? `1px solid ${theme.border.subtle}` : "none",
+    paddingLeft: withDivider ? 8 : 0,
+  });
+
+  const tapButtonStyle = (kind: StatKey): CSSProperties => {
+    let borderColor = theme.border.default;
+    let background = theme.bg.subtle;
+    if (kind === "kills" || kind === "aces") {
+      borderColor = theme.border.strong;
+      background = theme.fill.successSubtle;
+    } else if (
+      kind === "errors" ||
+      kind === "sre" ||
+      kind === "serveErrors"
+    ) {
+      background = theme.fill.dangerSubtle;
+    } else if (
+      kind === "assists" ||
+      kind === "digs" ||
+      kind === "sr" ||
+      kind === "serveInPlay"
+    ) {
+      background = theme.fill.accentSubtle;
+    } else if (kind === "blocks") {
+      background = theme.fill.warningSubtle;
+    }
+    return {
+      display: "flex",
+      flexDirection: "column",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 2,
+      padding: "8px 4px",
+      minHeight: 52,
+      borderRadius: theme.radius.md,
+      border: `1px solid ${borderColor}`,
+      background,
+      color: theme.text.primary,
+      cursor: isMatchView ? "not-allowed" : "pointer",
+      opacity: isMatchView ? 0.55 : 1,
+      fontFamily: theme.font.family,
+      transition: `background ${theme.motion.hover} ${theme.motion.easing}`,
+    };
+  };
+
+  const inlineActionStyle = (highlighted: boolean): CSSProperties => ({
+    padding: "3px 8px",
+    borderRadius: theme.radius.sm,
+    border: `1px solid ${highlighted ? theme.border.focus : theme.border.default}`,
+    background: highlighted ? theme.fill.accentSubtle : theme.bg.base,
+    color: highlighted ? theme.text.primary : theme.text.secondary,
+    fontSize: theme.font.caption.fontSize,
+    fontWeight: theme.weight.semibold,
+    cursor: "pointer",
+    fontFamily: theme.font.family,
+  });
+
+  const benchRowStyle = (highlighted: boolean): CSSProperties => ({
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    padding: "10px 12px",
+    borderRadius: theme.radius.md,
+    border: `1px solid ${highlighted ? theme.border.focus : theme.border.default}`,
+    background: highlighted ? theme.fill.accentSubtle : theme.bg.subtle,
+    flexWrap: "wrap",
+  });
+
+  const rosterRowStyle: CSSProperties = {
+    display: "grid",
+    gridTemplateColumns: "82px 1fr auto auto",
+    gap: 8,
+    alignItems: "end",
+    marginBottom: 8,
+  };
+
+  const renderTapButton = (
+    player: Player,
+    stat: StatKey,
+    shortLabel: string,
+    count: number
+  ) => (
+    <button
+      type="button"
+      disabled={isMatchView}
+      className="av-tap"
+      onClick={() => recordTap(player, stat)}
+      style={tapButtonStyle(stat)}
+    >
+      <span
+        style={{
+          fontSize: theme.font.body2.fontSize,
+          fontWeight: theme.weight.semibold,
+          lineHeight: "1.1",
+        }}
+      >
+        {shortLabel}
+      </span>
+      <span
+        style={{
+          fontFamily: theme.font.mono,
+          fontSize: theme.font.caption.fontSize,
+          color: theme.text.secondary,
+        }}
+      >
+        {count}
+      </span>
+    </button>
+  );
+
+  const buildPrintTable = (title: string, view: SetView) => {
+    const totals = sumLines(
+      players.map((p: Player) => getPlayerLineForView(p.id, view))
+    );
+    const totalTa = totalAttempts(totals);
+    const totalPct = formatHitPct(totals.kills, totals.errors, totalTa);
+    const totalSr = formatSrPct(totals.sr, totals.sre);
+    const totalServe = formatServePct(
+      totals.aces,
+      totals.serveInPlay,
+      totals.serveErrors
+    );
+    const cellStyle: CSSProperties = {
+      padding: "4px 6px",
+      borderBottom: `1px solid ${theme.border.subtle}`,
+      textAlign: "right",
+      fontSize: 11,
+      whiteSpace: "nowrap",
+    };
+    const leftCellStyle: CSSProperties = {
+      ...cellStyle,
+      textAlign: "left",
+    };
+    return (
+      <div
+        key={view}
+        style={{
+          marginTop: 14,
+          breakInside: "avoid",
+          pageBreakInside: "avoid",
+        }}
+      >
+        <div
+          style={{
+            fontWeight: theme.weight.semibold,
+            fontSize: 13,
+            marginBottom: 6,
+            color: theme.text.primary,
+          }}
+        >
+          {title}
+        </div>
+        <table
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            fontFamily: theme.font.family,
+            color: theme.text.primary,
+          }}
+        >
+          <thead>
+            <tr style={{ borderBottom: `1px solid ${theme.border.strong}` }}>
+              <th style={leftCellStyle}>#</th>
+              <th style={leftCellStyle}>Player</th>
+              <th style={cellStyle}>K</th>
+              <th style={cellStyle}>E</th>
+              <th style={cellStyle}>TA</th>
+              <th style={cellStyle}>Hit %</th>
+              <th style={cellStyle}>Ast</th>
+              <th style={cellStyle}>Dig</th>
+              <th style={cellStyle}>Blk</th>
+              <th style={cellStyle}>SR</th>
+              <th style={cellStyle}>SRE</th>
+              <th style={cellStyle}>SR %</th>
+              <th style={cellStyle}>In</th>
+              <th style={cellStyle}>Ace</th>
+              <th style={cellStyle}>SE</th>
+              <th style={cellStyle}>Srv %</th>
+            </tr>
+          </thead>
+          <tbody>
+            {players.map((p: Player) => {
+              const line = getPlayerLineForView(p.id, view);
+              const ta = totalAttempts(line);
+              const pct = formatHitPct(line.kills, line.errors, ta);
+              return (
+                <tr key={p.id} style={{ background: `${colorFor(p.id)}22` }}>
+                  <td
+                    style={{
+                      ...leftCellStyle,
+                      borderLeft: `5px solid ${colorFor(p.id)}`,
+                    }}
+                  >
+                    {p.number ? `#${p.number}` : "-"}
+                  </td>
+                  <td style={leftCellStyle}>
+                    {p.onCourt ? p.name : `${p.name} (Bench)`}
+                  </td>
+                  <td style={cellStyle}>{line.kills}</td>
+                  <td style={cellStyle}>{line.errors}</td>
+                  <td style={cellStyle}>{ta}</td>
+                  <td style={cellStyle}>{pct}</td>
+                  <td style={cellStyle}>{line.assists}</td>
+                  <td style={cellStyle}>{line.digs}</td>
+                  <td style={cellStyle}>{line.blocks}</td>
+                  <td style={cellStyle}>{line.sr}</td>
+                  <td style={cellStyle}>{line.sre}</td>
+                  <td style={cellStyle}>{formatSrPct(line.sr, line.sre)}</td>
+                  <td style={cellStyle}>{line.serveInPlay}</td>
+                  <td style={cellStyle}>{line.aces}</td>
+                  <td style={cellStyle}>{line.serveErrors}</td>
+                  <td style={cellStyle}>{formatServePct(line.aces, line.serveInPlay, line.serveErrors)}</td>
+                </tr>
+              );
+            })}
+            <tr
+              style={{
+                borderTop: `1px solid ${theme.border.strong}`,
+                fontWeight: theme.weight.semibold,
+              }}
+            >
+              <td style={leftCellStyle} />
+              <td style={leftCellStyle}>Team Total</td>
+              <td style={cellStyle}>{totals.kills}</td>
+              <td style={cellStyle}>{totals.errors}</td>
+              <td style={cellStyle}>{totalTa}</td>
+              <td style={cellStyle}>{totalPct}</td>
+              <td style={cellStyle}>{totals.assists}</td>
+              <td style={cellStyle}>{totals.digs}</td>
+              <td style={cellStyle}>{totals.blocks}</td>
+              <td style={cellStyle}>{totals.sr}</td>
+              <td style={cellStyle}>{totals.sre}</td>
+              <td style={cellStyle}>{totalSr}</td>
+              <td style={cellStyle}>{totals.serveInPlay}</td>
+              <td style={cellStyle}>{totals.aces}</td>
+              <td style={cellStyle}>{totals.serveErrors}</td>
+              <td style={cellStyle}>{totalServe}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    );
+  };
+
+  return (
+    <Page
+      title="AV Impact"
+      summary="One-tap live stat sheet for attacking, defense, serve receive, and serving, with a strict 6-player on-court lineup separated from the bench."
+      width="wide"
+    >
+      <style>{`
+        .av-print-only {
+          display: none;
+        }
+        @media (orientation: landscape) and (max-width: 1100px) {
+          .av-print-scroll {
+            overflow-x: visible !important;
+          }
+          .av-board {
+            min-width: 0 !important;
+          }
+          .av-board-row {
+            grid-template-columns: minmax(112px, 1.5fr) minmax(0, 4fr) minmax(0, 2fr) minmax(0, 2fr) minmax(0, 3fr) minmax(34px, 0.55fr) !important;
+            gap: 3px !important;
+            padding: 2px 2px !important;
+            margin-bottom: 2px !important;
+          }
+          .av-board-row > div:first-child {
+            display: flex !important;
+            align-items: center !important;
+            gap: 3px !important;
+            min-width: 0 !important;
+          }
+          .av-board-row > div:first-child > div {
+            margin-top: 0 !important;
+            min-width: 0 !important;
+          }
+          .av-board-row > div:first-child > div:first-child {
+            flex: 1 1 auto !important;
+            overflow: hidden !important;
+            text-overflow: ellipsis !important;
+            white-space: nowrap !important;
+          }
+          .av-board-row > div:first-child div {
+            font-size: 11px !important;
+            line-height: 1.15 !important;
+          }
+          .av-board-row > div:first-child button {
+            font-size: 10px !important;
+            padding: 2px 5px !important;
+          }
+          .av-board-row > div:last-child div {
+            font-size: 11px !important;
+          }
+          .av-group-4 {
+            grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+            gap: 3px !important;
+          }
+          .av-group-4,
+          .av-group-3 {
+            gap: 2px !important;
+          }
+          .av-group-3 {
+            grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+            padding-left: 3px !important;
+          }
+          .av-group-2 {
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            gap: 2px !important;
+            padding-left: 3px !important;
+          }
+          .av-tap {
+            min-height: 30px !important;
+            padding: 1px 0 !important;
+            gap: 0 !important;
+          }
+          .av-tap span {
+            font-size: 10px !important;
+            line-height: 1.1 !important;
+          }
+          .av-metrics-wrap,
+          .av-live-text {
+            display: none !important;
+          }
+          .av-section-reset button {
+            padding: 2px 6px !important;
+            font-size: 11px !important;
+            min-height: 26px !important;
+          }
+          .av-controls-row {
+            display: flex !important;
+            align-items: center !important;
+            gap: 6px !important;
+            margin-top: 2px !important;
+          }
+          .av-set-picker {
+            flex: 1 1 auto !important;
+            margin-top: 0 !important;
+            gap: 4px !important;
+          }
+          .av-set-picker button {
+            min-height: 28px !important;
+            font-size: 11px !important;
+            padding: 2px 3px !important;
+            border-width: 1px !important;
+          }
+          .av-undo-wrap {
+            flex: 0 0 auto !important;
+            margin-top: 0 !important;
+          }
+          .av-undo-wrap button {
+            min-height: 28px !important;
+            padding: 2px 8px !important;
+            font-size: 11px !important;
+          }
+          .av-board-scroll {
+            margin-top: 2px !important;
+          }
+          .av-voice-hint {
+            display: none !important;
+          }
+          .av-voice-status {
+            margin-top: 1px !important;
+            font-size: 9px !important;
+            line-height: 1.1 !important;
+          }
+          .av-board-header {
+            padding: 1px 2px !important;
+            margin-bottom: 1px !important;
+            font-size: 10px !important;
+          }
+        }
+        @media (orientation: landscape) and (max-width: 1100px) and (max-height: 500px) {
+          h1,
+          h1 + p,
+          h1 + div {
+            display: none !important;
+          }
+          .av-top-section h2 ~ p,
+          .av-top-section h2 ~ div:not(:has(button)):not(:has(.av-controls-row)),
+          .av-top-section h3 ~ p,
+          .av-top-section h3 ~ div:not(:has(button)):not(:has(.av-controls-row)) {
+            display: none !important;
+          }
+          .av-top-section h2,
+          .av-top-section h3 {
+            font-size: 14px !important;
+            margin: 0 !important;
+          }
+          .av-board-row > div:first-child div {
+            font-size: 10px !important;
+          }
+        }
+        @media print {
+          @page {
+            size: landscape;
+            margin: 0.35in;
+          }
+          .av-print-only, .av-print-only * {
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          body *:not(:has(.av-print-only)):not(.av-print-only):not(.av-print-only *) {
+            display: none !important;
+          }
+          .av-print-only {
+            display: block !important;
+            width: 100% !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            background: #ffffff !important;
+            color: #111111 !important;
+          }
+          .av-print-only table {
+            width: 100% !important;
+            font-size: 10px !important;
+            border-collapse: collapse !important;
+            color: #111111 !important;
+          }
+          .av-print-only th,
+          .av-print-only td {
+            padding: 4px 5px !important;
+            border-bottom: 1px solid #d4d4d8 !important;
+            color: #111111 !important;
+          }
+          .av-print-only thead tr {
+            border-bottom: 2px solid #111111 !important;
+          }
+          .av-print-only tbody tr:last-child td {
+            border-top: 2px solid #111111 !important;
+            font-weight: 700 !important;
+          }
+        }
+      `}</style>
+      <div className="av-top-section">
+      <Section
+        heading={`On Court (${onCourtPlayers.length} / ${MAX_ON_COURT})`}
+        caption={
+          subbingInPlayer
+            ? `Subbing in ${playerTag(subbingInPlayer)} — tap Replace on the on-court player coming out.`
+            : isMatchView
+              ? "Viewing combined match totals across all 5 sets. Switch to Set 1–5 to record live taps."
+              : `Recording ${SET_LABELS[activeView]} for ${matchLabel}. Only the ${MAX_ON_COURT} players in the game appear here.`
+        }
+        actions={
+          <div className="av-no-print av-section-reset" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            {subbingInPlayer || subbingOutPlayer ? (
+              <Button
+                label="Cancel Sub"
+                variant="quiet"
+                onClick={() => {
+                  setSubbingInId(null);
+                  setSubbingOutId(null);
+                }}
+              />
+            ) : null}
+            <Button
+              label={isMatchView ? "Reset Match" : `Reset ${SET_LABELS[activeView]}`}
+              variant="quiet"
+              icon="refresh"
+              onClick={resetCurrentSet}
+            />
+          </div>
+        }
+      >
+        <div className="av-live-text">
+        <Text>
+          {isMatchView
+            ? `Match totals across all sets for ${matchLabel}.`
+            : `Live ${SET_LABELS[activeView]} totals for ${matchLabel}.`}
+        </Text>
+        </div>
+
+        <div className="av-metrics-wrap">
+        <Metrics
+          metrics={[
+            {
+              value: `${viewTotals.kills} (${viewHitPct})`,
+              label: "Kills & Hit %",
+              detail: `${viewAttempts} TA · ${viewTotals.errors} E · ${viewTotals.assists} Ast`,
+              tone: totalTone,
+            },
+            {
+              value: `${viewTotals.digs} / ${viewTotals.blocks}`,
+              label: "Digs / Blocks",
+              detail: SET_LABELS[activeView],
+            },
+            {
+              value: `${viewTotals.sr} / ${viewTotals.sre}`,
+              label: "Serve Receive",
+              detail: `${viewSrPct} clean (SR / SRE)`,
+            },
+            {
+              value: `${viewTotals.aces} / ${viewTotals.serveErrors}`,
+              label: "Aces / Serve Err",
+              detail: `${viewTotals.serveInPlay} In · Serve ${viewServePct}`,
+            },
+          ]}
+        />
+        </div>
+
+        <div className="av-controls-row">
+        <div
+          className="av-no-print av-set-picker"
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(5, minmax(0, 1fr)) minmax(0, 1.6fr)",
+            gap: 6,
+            marginTop: 14,
+          }}
+        >
+          {(["set1", "set2", "set3", "set4", "set5", "match"] as SetView[]).map((sv: SetView) => {
+            const c = SET_COLORS[sv];
+            const active = activeView === sv;
+            return (
+              <button
+                key={sv}
+                type="button"
+                onClick={() => setActiveView(sv)}
+                style={{
+                  minHeight: 40,
+                  borderRadius: 8,
+                  border: `2px solid ${c}`,
+                  background: active ? c : `${c}22`,
+                  color: active ? "#FFFFFF" : theme.text.primary,
+                  fontWeight: active ? 800 : 600,
+                  fontSize: 13,
+                  cursor: "pointer",
+                  padding: "4px 6px",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  boxShadow: active ? `0 0 0 2px ${c}55` : "none",
+                }}
+              >
+                {sv === "match" ? "Match Total" : `S-${sv.slice(3)}`}
+              </button>
+            );
+          })}
+        </div>
+
+        <div
+          className="av-no-print av-undo-wrap"
+          style={{
+            display: "flex",
+            justifyContent: "flex-end",
+            alignItems: "center",
+            gap: 8,
+            marginTop: 8,
+          }}
+        >
+          <button
+            type="button"
+            className="av-voice-btn"
+            aria-pressed={voiceOn}
+            onClick={toggleVoice}
+            style={{
+              minHeight: 36,
+              padding: "4px 12px",
+              borderRadius: 8,
+              border: `2px solid ${voiceOn ? "#DC2626" : theme.border.default}`,
+              background: voiceOn ? "#DC262622" : theme.bg.subtle,
+              color: theme.text.primary,
+              fontWeight: voiceOn ? 800 : 600,
+              fontSize: 13,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+              fontFamily: theme.font.family,
+            }}
+          >
+            {voiceOn ? "● Voice: On" : "Voice: Off"}
+          </button>
+          <Button
+            label={
+              lastEntry
+                ? `Undo (${lastEntry.playerLabel} ${STAT_LABELS[lastEntry.stat]})`
+                : "Undo"
+            }
+            variant="primary"
+            disabled={!lastEntry}
+            onClick={undoLast}
+          />
+        </div>
+        <div
+          className="av-no-print av-voice-status"
+          role="status"
+          style={{
+            marginTop: 4,
+            textAlign: "right",
+            fontSize: theme.font.caption.fontSize,
+            color: theme.text.secondary,
+            fontFamily: theme.font.mono,
+            wordBreak: "break-word",
+          }}
+        >
+          {voiceStatus}
+          {voiceMicPerm ? ` · ${voiceMicPerm}` : ""}
+        </div>
+        </div>
+        {voiceOn ? (
+          <div
+            className="av-no-print av-voice-hint"
+            style={{
+              marginTop: 6,
+              textAlign: "right",
+              color: theme.text.secondary,
+              fontSize: theme.font.caption.fontSize,
+            }}
+          >
+            Listening. Say a player and a stat, like “Mikey ace”, “Khloe kill”, “Bailey serve receive error”, or “Brenna dig”. It keeps listening after each stat. Tap buttons still work.
+          </div>
+        ) : null}
+        {voiceToast ? (
+          <div
+            className="av-no-print av-voice-toast"
+            role="status"
+            style={{
+              position: "fixed",
+              bottom: 14,
+              left: "50%",
+              transform: "translateX(-50%)",
+              zIndex: 2000,
+              padding: "8px 16px",
+              borderRadius: 999,
+              background:
+                voiceTone === "ok" ? "#16A34A" : voiceTone === "warn" ? "#B45309" : "#374151",
+              color: "#FFFFFF",
+              opacity: voiceTone === "info" ? 0.8 : 1,
+              fontSize: 14,
+              fontWeight: 700,
+              maxWidth: "90vw",
+              textAlign: "center",
+              pointerEvents: "none",
+              fontFamily: theme.font.family,
+            }}
+          >
+            {voiceToast}
+          </div>
+        ) : null}
+
+        <div className="av-print-scroll av-board-scroll av-no-print" style={{ overflowX: "auto", marginTop: 6 }}>
+          <div className="av-board" style={{ minWidth: 990 }}>
+            <div
+              className="av-board-row av-board-header"
+              style={{
+                ...boardRowStyle,
+                padding: "6px 6px",
+                borderBottom: `1px solid ${theme.border.default}`,
+                color: theme.text.secondary,
+                fontSize: theme.font.label.fontSize,
+                fontWeight: theme.weight.semibold,
+              }}
+            >
+              <div>In Game ({onCourtPlayers.length}/{MAX_ON_COURT})</div>
+              <div style={{ textAlign: "center" }}>Attack</div>
+              <div
+                style={{
+                  textAlign: "center",
+                  borderLeft: `1px solid ${theme.border.subtle}`,
+                  paddingLeft: 8,
+                }}
+              >
+                Defense / Net
+              </div>
+              <div
+                style={{
+                  textAlign: "center",
+                  borderLeft: `1px solid ${theme.border.subtle}`,
+                  paddingLeft: 8,
+                }}
+              >
+                Serve Receive
+              </div>
+              <div
+                style={{
+                  textAlign: "center",
+                  borderLeft: `1px solid ${theme.border.subtle}`,
+                  paddingLeft: 8,
+                }}
+              >
+                Serving
+              </div>
+              <div style={{ textAlign: "right" }}>Hit %</div>
+            </div>
+
+            {onCourtPlayers.map((player: Player) => {
+              const line = getPlayerLineForView(player.id, activeView);
+              const ta = totalAttempts(line);
+              const pct = formatHitPct(line.kills, line.errors, ta);
+              const pctTone = hitPctTone(line.kills, line.errors, ta);
+              const pctColor =
+                pctTone === "success"
+                  ? theme.text.success
+                  : pctTone === "danger"
+                    ? theme.text.danger
+                    : theme.text.primary;
+              const isSelectedOut = subbingOutId === player.id;
+              const awaitingReplace = Boolean(subbingInPlayer);
+
+              return (
+                <div
+                  key={player.id}
+                  className="av-board-row"
+                  style={{
+                    ...boardRowStyle,
+                    background: isSelectedOut
+                      ? theme.fill.accentSubtle
+                      : `${colorFor(player.id)}1F`,
+                    borderLeft: `6px solid ${colorFor(player.id)}`,
+                    borderRadius: theme.radius.md,
+                    marginBottom: 4,
+                  }}
+                >
+                  <div>
+                    <div
+                      style={{
+                        fontWeight: theme.weight.semibold,
+                        color: theme.text.primary,
+                        fontSize: theme.font.body2.fontSize,
+                      }}
+                    >
+                      {playerTag(player)}
+                    </div>
+                    <div style={{ marginTop: 4 }}>
+                      <button
+                        type="button"
+                        onClick={() => handleOnCourtSubClick(player.id)}
+                        style={inlineActionStyle(isSelectedOut || awaitingReplace)}
+                      >
+                        {awaitingReplace
+                          ? "Replace"
+                          : isSelectedOut
+                            ? "Subbing Out"
+                            : "Sub Out"}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="av-group-4" style={groupGrid(4, false)}>
+                    {renderTapButton(player, "kills", "Kill", line.kills)}
+                    {renderTapButton(player, "errors", "Err", line.errors)}
+                    {renderTapButton(player, "inPlay", "In-Play", line.inPlay)}
+                    {renderTapButton(player, "assists", "Ast", line.assists)}
+                  </div>
+
+                  <div className="av-group-2" style={groupGrid(2, true)}>
+                    {renderTapButton(player, "digs", "Dig", line.digs)}
+                    {renderTapButton(player, "blocks", "Blk", line.blocks)}
+                  </div>
+
+                  <div className="av-group-2" style={groupGrid(2, true)}>
+                    {renderTapButton(player, "sr", "SR", line.sr)}
+                    {renderTapButton(player, "sre", "SRE", line.sre)}
+                  </div>
+
+                  <div className="av-group-3" style={groupGrid(3, true)}>
+                    {renderTapButton(player, "serveInPlay", "In", line.serveInPlay)}
+                    {renderTapButton(player, "aces", "Ace", line.aces)}
+                    {renderTapButton(player, "serveErrors", "SE", line.serveErrors)}
+                  </div>
+
+                  <div style={{ textAlign: "right" }}>
+                    <div
+                      style={{
+                        fontFamily: theme.font.mono,
+                        fontWeight: theme.weight.semibold,
+                        color: pctColor,
+                        fontSize: theme.font.body2.fontSize,
+                      }}
+                    >
+                      {pct}
+                    </div>
+                    <div
+                      style={{
+                        fontFamily: theme.font.mono,
+                        color: theme.text.tertiary,
+                        fontSize: theme.font.caption.fontSize,
+                      }}
+                    >
+                      {ta} TA
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </Section>
+      </div>
+
+      <Section
+        heading={`Bench (${benchPlayers.length})`}
+        caption={
+          subbingOutPlayer
+            ? `Tap Swap In on a bench player to replace ${playerTag(subbingOutPlayer)}.`
+            : subbingInPlayer
+              ? `${playerTag(subbingInPlayer)} selected — tap Replace on an on-court player above.`
+              : courtIsFull
+                ? "Court is full (6/6). Tap Sub In on a bench player or Sub Out on an active player to make a 1-for-1 swap."
+                : `Open spot on court (${onCourtPlayers.length}/${MAX_ON_COURT}). Tap Move In to put a bench player on the court.`
+        }
+      >
+        <div style={{ display: "grid", gap: 8 }}>
+          {benchPlayers.map((benchPlayer: Player) => {
+            const line = getPlayerLineForView(benchPlayer.id, activeView);
+            const ta = totalAttempts(line);
+            const pct = formatHitPct(line.kills, line.errors, ta);
+            const isSelectedIn = subbingInId === benchPlayer.id;
+            const awaitingSwapIn = Boolean(subbingOutPlayer);
+
+            return (
+              <div
+                key={benchPlayer.id}
+                style={{
+                  ...benchRowStyle(isSelectedIn || awaitingSwapIn),
+                  borderLeft: `6px solid ${colorFor(benchPlayer.id)}`,
+                }}
+              >
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6, marginBottom: 6 }}>
+                  <div
+                    style={{
+                      fontWeight: theme.weight.semibold,
+                      color: theme.text.primary,
+                      fontSize: theme.font.body1.fontSize,
+                    }}
+                  >
+                    {playerTag(benchPlayer)}
+                  </div>
+                  <Button
+                    label={
+                      awaitingSwapIn
+                        ? `Swap In for #${subbingOutPlayer?.number || subbingOutPlayer?.name}`
+                        : !courtIsFull
+                          ? "Move In"
+                          : isSelectedIn
+                            ? "Selected — Pick Player Above"
+                            : "Sub In"
+                    }
+                    variant={awaitingSwapIn || isSelectedIn ? "primary" : "quiet"}
+                    onClick={() => handleBenchSubClick(benchPlayer.id)}
+                  />
+                  </div>
+                  <div
+                    style={{
+                      color: theme.text.tertiary,
+                      fontSize: theme.font.caption.fontSize,
+                      fontFamily: theme.font.mono,
+                    }}
+                  >
+                    K:{line.kills} E:{line.errors} TA:{ta} ({pct}) · Ast:{line.assists} · D:{line.digs} B:{line.blocks} · SR:{line.sr}/{line.sre} · In:{line.serveInPlay} Ace:{line.aces} SE:{line.serveErrors}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </Section>
+
+      <Section
+        heading={`Box Score — ${SET_LABELS[activeView]}`}
+        caption="Includes every player on the roster (on court and bench). Use Print / PDF for a full landscape stat sheet."
+        actions={
+          <div className="av-no-print">
+            <Button
+              label="Print / PDF"
+              variant="primary"
+              onClick={printStatSheet}
+            />
+          </div>
+        }
+      >
+        <div className="av-no-print">
+          <Table
+            columns={[
+              "#",
+              "Player",
+              "K",
+              "E",
+              "TA",
+              "Hit %",
+              "Ast",
+              "Dig",
+              "Blk",
+              "SR",
+              "SRE",
+              "SR %",
+              "In",
+              "Ace",
+              "SE",
+              "Srv %",
+            ]}
+            align={[
+              "start",
+              "start",
+              "end",
+              "end",
+              "end",
+              "end",
+              "end",
+              "end",
+              "end",
+              "end",
+              "end",
+              "end",
+              "end",
+              "end",
+              "end",
+              "end",
+            ]}
+            rows={boxScoreRows}
+          />
+        </div>
+
+        <div className="av-print-only">
+          <div
+            style={{
+              fontSize: 18,
+              fontWeight: 700,
+              marginBottom: 4,
+              color: "#111111",
+            }}
+          >
+            AV Impact — Box Score
+          </div>
+          <div
+            style={{
+              fontSize: 12,
+              marginBottom: 12,
+              color: "#444444",
+            }}
+          >
+            {matchLabel}
+          </div>
+          {buildPrintTable("Match Total", "match")}
+          {playedSets.map((sid: SetId) =>
+            buildPrintTable(SET_LABELS[sid], sid)
+          )}
+        </div>
+      </Section>
+
+      <Section
+        heading="How to Take Stats Without Confusion"
+        caption="One tap per play. Never double-count an attempt."
+      >
+        <Rows
+          rows={[
+            {
+              lead: "Kill / Err / In-Play",
+              title: "Attack outcomes (auto-updates Total Attempts & Hit %)",
+              detail:
+                "Kill = immediate point; Err = out, net, or blocked for a point; In-Play = dug by the opponent and rally continues. Every tap counts +1 Total Attempt automatically.",
+            },
+            {
+              lead: "Ast",
+              title: "Assist (set or pass that leads directly to a kill)",
+              detail:
+                "Tap on the setter or passer when their ball results in a teammate's kill. Does not count as an attack attempt.",
+            },
+            {
+              lead: "Dig",
+              title: "Defensive save of an opponent attack",
+              detail:
+                "Count a dig on opponent spikes or tips kept off the floor — not on serve receive or free balls.",
+            },
+            {
+              lead: "Blk",
+              title: "Stuff block that scores a point at the net",
+              detail:
+                "Tap when a player blocks an opponent's attack directly back for a point.",
+            },
+            {
+              lead: "SR / SRE",
+              title: "Serve Receive & Serve Receive Error",
+              detail:
+                "SR = playable first contact off an opponent's serve; SRE = shanked pass, overpass out, or aced on serve receive. SR % = SR ÷ (SR + SRE).",
+            },
+            {
+              lead: "In / Ace / SE",
+              title: "Serve In-Play, Service Ace & Serve Error",
+              detail:
+                "Ace = serve that scores immediately; In = serve that is received and play continues; SE = serve into the net, out of bounds, or foot fault. Serve % = (Ace + In) ÷ (Ace + In + SE).",
+            },
+            {
+              lead: "Sub",
+              title: "Strict 6-player 1-for-1 substitution",
+              detail:
+                "Tap Sub Out on the player leaving and Swap In on the bench player entering (or tap Sub In on the bench player first, then Replace above). Stats stay saved on both players.",
+            },
+          ]}
+        />
+      </Section>
+
+      <Section
+        heading="Roster & Match Setup"
+        caption={`Edit jersey numbers and names before first serve. Maximum ${MAX_ON_COURT} players can be on court at once.`}
+        collapsible
+        defaultOpen={false}
+      >
+        <div style={{ marginBottom: 16, maxWidth: 420 }}>
+          <Input
+            label="Match label"
+            value={matchLabel}
+            onChange={(val: string) => setMatchLabel(val)}
+            placeholder="e.g., Varsity vs. West Ranch — Dec 12"
+          />
+        </div>
+
+        <Text>On Court ({onCourtPlayers.length} / {MAX_ON_COURT})</Text>
+        {onCourtPlayers.map((p: Player) => (
+          <div key={p.id} style={rosterRowStyle}>
+            <Input
+              label="Jersey #"
+              value={p.number}
+              onChange={(val: string) => updatePlayer(p.id, "number", val)}
+              placeholder="#"
+            />
+            <Input
+              label="Player name"
+              value={p.name}
+              onChange={(val: string) => updatePlayer(p.id, "name", val)}
+              placeholder="Name or position"
+            />
+            <Button
+              label="To Bench"
+              variant="quiet"
+              onClick={() => movePlayerLineupStatus(p.id, false)}
+            />
+            <Button
+              label="Remove"
+              variant="quiet"
+              disabled={players.length <= 1}
+              onClick={() => removePlayer(p.id)}
+            />
+          </div>
+        ))}
+
+        <div style={{ marginTop: 14 }}>
+          <Text>Bench ({benchPlayers.length})</Text>
+        </div>
+        {benchPlayers.map((p: Player) => (
+          <div key={p.id} style={rosterRowStyle}>
+            <Input
+              label="Jersey #"
+              value={p.number}
+              onChange={(val: string) => updatePlayer(p.id, "number", val)}
+              placeholder="#"
+            />
+            <Input
+              label="Player name"
+              value={p.name}
+              onChange={(val: string) => updatePlayer(p.id, "name", val)}
+              placeholder="Name or position"
+            />
+            <Button
+              label={courtIsFull ? "Court Full" : "To Court"}
+              variant="quiet"
+              disabled={courtIsFull}
+              onClick={() => movePlayerLineupStatus(p.id, true)}
+            />
+            <Button
+              label="Remove"
+              variant="quiet"
+              disabled={players.length <= 1}
+              onClick={() => removePlayer(p.id)}
+            />
+          </div>
+        ))}
+
+        <div
+          style={{
+            ...rosterRowStyle,
+            marginTop: 14,
+            paddingTop: 12,
+            borderTop: `1px solid ${theme.border.subtle}`,
+          }}
+        >
+          <Input
+            label="Add #"
+            value={newNumber}
+            onChange={(val: string) => setNewNumber(val)}
+            placeholder="12"
+          />
+          <Input
+            label="Add player name"
+            value={newName}
+            onChange={(val: string) => setNewName(val)}
+            placeholder="New player name"
+          />
+          <Button
+            label="Add to Bench"
+            variant="primary"
+            icon="plus"
+            onClick={() => addPlayer(false)}
+          />
+          <Button
+            label="Add to Court"
+            variant="quiet"
+            disabled={courtIsFull}
+            onClick={() => addPlayer(true)}
+          />
+        </div>
+      </Section>
+
+      <Section
+        heading="Export Match CSV"
+        caption="Pages do not save entries after you close or refresh them — copy the CSV below after the match to keep your numbers."
+        collapsible
+        defaultOpen={false}
+        actions={
+          <Button
+            label={copied ? "Copied CSV" : "Copy CSV"}
+            variant="primary"
+            onClick={copyCsv}
+          />
+        }
+      >
+        <CodeBlock language="csv">{csvText}</CodeBlock>
+      </Section>
+    </Page>
+  );
+}
+
+export {
+  STORAGE_KEY,
+  DEFAULT_PLAYERS,
+  SET_COLORS,
+  PLAYER_COLORS,
+  parseVoice,
+  formatHitPct,
+  formatSrPct,
+  formatServePct,
+  hitPctTone,
+  totalAttempts,
+};
