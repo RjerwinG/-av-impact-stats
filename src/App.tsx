@@ -35,6 +35,7 @@ type StatKey =
   | "assists"
   | "digs"
   | "blocks"
+  | "blockErrors"
   | "sr"
   | "sr3"
   | "sr2"
@@ -60,6 +61,7 @@ interface StatLine {
   assists: number;
   digs: number;
   blocks: number;
+  blockErrors: number;
   /** Unrated receives saved before pass ratings. Kept, but not scored. */
   sr: number;
   sr3: number;
@@ -108,6 +110,7 @@ const STAT_LABELS: Record<StatKey, string> = {
   assists: "Assist",
   digs: "Dig",
   blocks: "Block",
+  blockErrors: "BE",
   sr: "SR",
   sr3: "SR3",
   sr2: "SR2",
@@ -125,6 +128,7 @@ const EMPTY_LINE: StatLine = {
   assists: 0,
   digs: 0,
   blocks: 0,
+  blockErrors: 0,
   sr: 0,
   sr3: 0,
   sr2: 0,
@@ -197,6 +201,7 @@ function sumLines(lines: StatLine[]): StatLine {
       assists: acc.assists + cur.assists,
       digs: acc.digs + cur.digs,
       blocks: acc.blocks + cur.blocks,
+      blockErrors: acc.blockErrors + cur.blockErrors,
       sr: acc.sr + cur.sr,
       sr3: acc.sr3 + cur.sr3,
       sr2: acc.sr2 + cur.sr2,
@@ -235,6 +240,17 @@ function formatPassRating(line: StatLine): string {
   const attempts = receiveAttempts(line);
   if (attempts === 0) return "-";
   return (receivePoints(line) / attempts).toFixed(2);
+}
+
+function blockDelta(line: StatLine): number {
+  return line.blocks - line.blockErrors;
+}
+
+function formatBlockDelta(line: StatLine): string {
+  const delta = blockDelta(line);
+  if (delta > 0) return `+${delta}`;
+  if (delta < 0) return `\u2212${Math.abs(delta)}`;
+  return "0";
 }
 
 function formatServePct(aces: number, serveInPlay: number, serveErrors: number): string {
@@ -334,12 +350,13 @@ const VOICE_LABELS: Record<StatKey, string> = {
   inPlay: "Attack In-Play",
   assists: "Assist",
   digs: "Dig",
-  blocks: "Block",
-  sr: "Serve Receive",
-  sr3: "Pass 3",
-  sr2: "Pass 2",
-  sr1: "Pass 1",
-  sre: "SR Error",
+  blocks: "Block +1",
+  blockErrors: "Block −1",
+  sr: "Receive",
+  sr3: "Receive 3",
+  sr2: "Receive 2",
+  sr1: "Receive 1",
+  sre: "Receive 0",
   aces: "Ace",
   serveInPlay: "Serve In-Play",
   serveErrors: "Serve Error",
@@ -389,6 +406,31 @@ const VOICE_STAT_PHRASES: { words: string[]; key: StatKey }[] = (
     ["sr 3", "sr3"],
     ["sr 2", "sr2"],
     ["sr 1", "sr1"],
+    ["reception 3", "sr3"],
+    ["reception 2", "sr2"],
+    ["reception 1", "sr1"],
+    ["reception 0", "sre"],
+    ["reception error", "sre"],
+    ["serve receive 0", "sre"],
+    ["receive 0", "sre"],
+    ["pass 0", "sre"],
+    ["s r 0", "sre"],
+    ["sr 0", "sre"],
+    ["block negative 1", "blockErrors"],
+    ["blocks negative 1", "blockErrors"],
+    ["blk negative 1", "blockErrors"],
+    ["block minus 1", "blockErrors"],
+    ["blocks minus 1", "blockErrors"],
+    ["blk minus 1", "blockErrors"],
+    ["block plus 1", "blocks"],
+    ["blocks plus 1", "blocks"],
+    ["blk plus 1", "blocks"],
+    ["block error", "blockErrors"],
+    ["blocks error", "blockErrors"],
+    ["blk error", "blockErrors"],
+    ["block 1", "blocks"],
+    ["blocks 1", "blocks"],
+    ["blk 1", "blocks"],
     ["serve in play", "serveInPlay"],
     ["serve inplay", "serveInPlay"],
     ["serve in", "serveInPlay"],
@@ -405,8 +447,6 @@ const VOICE_STAT_PHRASES: { words: string[]; key: StatKey }[] = (
     ["attack inplay", "inPlay"],
     ["dig", "digs"],
     ["digs", "digs"],
-    ["block", "blocks"],
-    ["blocks", "blocks"],
     ["assist", "assists"],
   ] as [string, StatKey][]
 )
@@ -420,8 +460,9 @@ function normalizeSpeech(raw: string): string[] {
   let t = raw
     .toLowerCase()
     .replace(/['\u2019`]/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
+    .replace(/\+\s*(?=\d)/g, " plus ")
+    .replace(/(?:\u2212|\u2013|-)\s*(?=\d)/g, " minus ");
+  t = t.replace(/[^a-z0-9]+/g, " ").trim();
   t = t
     .replace(/\btwenty one\b/g, "21")
     .replace(/\btwenty two\b/g, "22")
@@ -430,6 +471,37 @@ function normalizeSpeech(raw: string): string[] {
     .split(" ")
     .filter((w: string) => w.length > 0)
     .map((w: string) => VOICE_NUMBER_WORDS[w] ?? w);
+}
+
+function applyRatingHomophones(words: string[]): string[] {
+  const out = words.slice();
+  for (let i = 0; i < out.length; i++) {
+    if (out[i] === "number" && out[i + 1] === "for") out[i + 1] = "4";
+    const prev = out[i - 1];
+    const prev2 = out[i - 2];
+    const afterReceive =
+      prev === "receive" ||
+      prev === "reception" ||
+      prev === "pass" ||
+      prev === "sr" ||
+      (prev === "receive" && prev2 === "serve") ||
+      (prev === "r" && prev2 === "s");
+    const afterBlockNumber =
+      prev === "block" ||
+      prev === "blk" ||
+      prev === "blocks" ||
+      prev === "plus" ||
+      prev === "minus" ||
+      prev === "negative";
+    if (out[i] === "won" && (afterReceive || afterBlockNumber)) out[i] = "1";
+    if ((out[i] === "to" || out[i] === "too") && afterReceive) out[i] = "2";
+    if (out[i] === "zero" && afterReceive) out[i] = "0";
+  }
+  return out;
+}
+
+function voiceWords(text: string): string[] {
+  return applyRatingHomophones(normalizeSpeech(text));
 }
 
 function levenshtein(a: string, b: string): number {
@@ -487,35 +559,62 @@ function matchVoicePlayer(token: string, players: Player[]): Player | null {
   return tie ? null : best;
 }
 
-function voiceReceivePrompt(text: string): boolean {
-  const words = normalizeSpeech(text);
+function voiceNeedNumber(text: string): "receive" | "block" | null {
+  const words = voiceWords(text);
   for (let i = 0; i < words.length; i++) {
     if (words[i] === "serve" && words[i + 1] === "receive") {
       const next = words[i + 2];
-      if (next === "error" || next === "1" || next === "2" || next === "3") continue;
-      return true;
+      if (next === "error" || next === "0" || next === "1" || next === "2" || next === "3") continue;
+      return "receive";
     }
     if (words[i] === "s" && words[i + 1] === "r") {
       const next = words[i + 2];
-      if (next === "e" || next === "1" || next === "2" || next === "3") continue;
-      return true;
+      if (next === "e" || next === "0" || next === "1" || next === "2" || next === "3") continue;
+      return "receive";
     }
-    if (words[i] === "receive" && words[i - 1] !== "serve") {
+    if (
+      (words[i] === "receive" && words[i - 1] !== "serve") ||
+      words[i] === "reception" ||
+      words[i] === "pass" ||
+      words[i] === "sr"
+    ) {
       const next = words[i + 1];
-      if (next === "error" || next === "1" || next === "2" || next === "3") continue;
-      return true;
+      if (next === "error" || next === "0" || next === "1" || next === "2" || next === "3") continue;
+      return "receive";
     }
-    if (words[i] === "pass" || words[i] === "sr") {
+    if (words[i] === "block" || words[i] === "blk" || words[i] === "blocks") {
       const next = words[i + 1];
-      if (next === "1" || next === "2" || next === "3") continue;
-      return true;
+      const after = words[i + 2];
+      if (next === "error" || next === "1") continue;
+      if ((next === "plus" || next === "minus" || next === "negative") && after === "1") continue;
+      return "block";
     }
   }
-  return false;
+  return null;
+}
+
+function voiceNeedMessage(kind: "receive" | "block"): string {
+  return kind === "receive"
+    ? "Need a number: receive 3/2/1"
+    : "Need a number: block plus/minus 1";
+}
+
+function voiceReceivePrompt(text: string): boolean {
+  return voiceNeedNumber(text) === "receive";
+}
+
+function voiceHeardLine(hits: VoiceHit[]): string {
+  return `Heard: ${hits
+    .map((hit: VoiceHit) => {
+      const first = hit.player.name.split(" ")[0] || hit.player.name;
+      const who = hit.player.number ? `#${hit.player.number} ${first}` : first;
+      return `${who} – ${VOICE_LABELS[hit.key]}`;
+    })
+    .join(" · ")}`;
 }
 
 function parseVoice(text: string, players: Player[]): VoiceHit[] {
-  const words = normalizeSpeech(text);
+  const words = voiceWords(text);
   const hits: VoiceHit[] = [];
   let pending: { player: Player; spoken: string } | null = null;
   let pendingStat: StatKey | null = null;
@@ -600,9 +699,12 @@ export default function App() {
 
   const [subbingOutId, setSubbingOutId] = useState<string | null>(null);
   const [subbingInId, setSubbingInId] = useState<string | null>(null);
-  const [srMenu, setSrMenu] = useState<{ playerId: string; top: number; left: number } | null>(
-    null
-  );
+  const [statMenu, setStatMenu] = useState<{
+    kind: "sr" | "blk";
+    playerId: string;
+    top: number;
+    left: number;
+  } | null>(null);
 
   const [newNumber, setNewNumber] = useState<string>("");
   const [newName, setNewName] = useState<string>("");
@@ -743,23 +845,24 @@ export default function App() {
       const hits = parseVoice(transcript, players);
       if (hits.length === 0) {
         const t = transcript.trim();
-        if (t && voiceReceivePrompt(t)) {
-          voiceToastRef.current("Say pass 3, 2, or 1", "info", 2200);
+        const need = t ? voiceNeedNumber(t) : null;
+        if (need) {
+          const msg = voiceNeedMessage(need);
+          setVoiceStatus(msg);
+          voiceToastRef.current(msg, "info", 2200);
           return;
         }
         if (t) voiceToastRef.current(`Didn't catch that: ${t.slice(0, 40)}`, "info", 1800);
         return;
       }
+      const heard = voiceHeardLine(hits);
+      setVoiceStatus(heard);
       if (isMatchView) {
         voiceToastRef.current("Match Total is view-only. Pick S-1 to S-5 to record.", "warn", 2500);
         return;
       }
       for (const h of hits) recordTap(h.player, h.key);
-      voiceToastRef.current(
-        hits.map((h: VoiceHit) => `${h.spoken} — ${VOICE_LABELS[h.key]}`).join(" · "),
-        "ok",
-        2000
-      );
+      voiceToastRef.current(heard, "ok", 2000);
     } catch {
       // ignore anything unexpected; voice must never break the page
     }
@@ -952,11 +1055,16 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!srMenu) return;
-    const close = () => setSrMenu(null);
+    if (!statMenu) return;
+    const close = () => setStatMenu(null);
     const onPointer = (event: PointerEvent) => {
       const target = event.target;
-      if (target instanceof Element && target.closest(".av-sr-menu, .av-sr-btn")) return;
+      if (
+        target instanceof Element &&
+        target.closest(".av-sr-menu, .av-sr-btn, .av-blk-menu, .av-blk-btn")
+      ) {
+        return;
+      }
       close();
     };
     const onKey = (event: KeyboardEvent) => {
@@ -972,21 +1080,25 @@ export default function App() {
       window.removeEventListener("resize", close);
       window.removeEventListener("scroll", close, true);
     };
-  }, [srMenu]);
+  }, [statMenu]);
 
-  const toggleSrMenu = (playerId: string, anchor: HTMLButtonElement) => {
+  const toggleStatMenu = (
+    kind: "sr" | "blk",
+    playerId: string,
+    anchor: HTMLButtonElement,
+    estimated: number
+  ) => {
     if (isMatchView) return;
-    setSrMenu((prev) => {
-      if (prev?.playerId === playerId) return null;
+    setStatMenu((prev) => {
+      if (prev?.kind === kind && prev.playerId === playerId) return null;
       const rect = anchor.getBoundingClientRect();
-      const width = Math.min(320, window.innerWidth - 16);
+      const width = Math.min(kind === "blk" ? 240 : 320, window.innerWidth - 16);
       let left = rect.left;
       if (left + width > window.innerWidth - 8) left = window.innerWidth - width - 8;
       if (left < 8) left = 8;
-      const estimated = 154;
       let top = rect.bottom + 4;
       if (top + estimated > window.innerHeight - 8) top = Math.max(8, rect.top - estimated - 4);
-      return { playerId, top, left };
+      return { kind, playerId, top, left };
     });
   };
 
@@ -1112,7 +1224,7 @@ export default function App() {
 
   const csvText = useMemo<string>(() => {
     const header =
-      "Player,#,Status,Kills,Attack Errors,In-Play,Total Attempts,Hit %,Assists,Digs,Blocks,SR3,SR2,SR1,SRE,Rec Att,Pass Rtg,Serve In-Play,Aces,Serve Errors,Serve %";
+      "Player,#,Status,Kills,Attack Errors,In-Play,Total Attempts,Hit %,Assists,Digs,BLK,BE,BLK +/-,SR3,SR2,SR1,SRE,Rec Att,Pass Rtg,Serve In-Play,Aces,Serve Errors,Serve %";
     const lines = players.map((p: Player) => {
       const line = getPlayerLineForView(p.id, "match");
       const ta = totalAttempts(line);
@@ -1121,7 +1233,7 @@ export default function App() {
       const servePct = formatServePct(line.aces, line.serveInPlay, line.serveErrors);
       const safeName = p.name.includes(",") ? `"${p.name}"` : p.name;
       const status = p.onCourt ? "On Court" : "Bench";
-      return `${safeName},${p.number},${status},${line.kills},${line.errors},${line.inPlay},${ta},${pct},${line.assists},${line.digs},${line.blocks},${line.sr3},${line.sr2},${line.sr1},${line.sre},${receiveAttempts(line)},${passRating},${line.serveInPlay},${line.aces},${line.serveErrors},${servePct}`;
+      return `${safeName},${p.number},${status},${line.kills},${line.errors},${line.inPlay},${ta},${pct},${line.assists},${line.digs},${line.blocks},${line.blockErrors},${formatBlockDelta(line)},${line.sr3},${line.sr2},${line.sr1},${line.sre},${receiveAttempts(line)},${passRating},${line.serveInPlay},${line.aces},${line.serveErrors},${servePct}`;
     });
     const matchTotals = sumLines(
       players.map((p: Player) => getPlayerLineForView(p.id, "match"))
@@ -1139,7 +1251,7 @@ export default function App() {
       matchTotals.serveErrors
     );
     lines.push(
-      `TEAM TOTAL,,,${matchTotals.kills},${matchTotals.errors},${matchTotals.inPlay},${totalTa},${totalPct},${matchTotals.assists},${matchTotals.digs},${matchTotals.blocks},${matchTotals.sr3},${matchTotals.sr2},${matchTotals.sr1},${matchTotals.sre},${receiveAttempts(matchTotals)},${totalPassRating},${matchTotals.serveInPlay},${matchTotals.aces},${matchTotals.serveErrors},${totalServePct}`
+      `TEAM TOTAL,,,${matchTotals.kills},${matchTotals.errors},${matchTotals.inPlay},${totalTa},${totalPct},${matchTotals.assists},${matchTotals.digs},${matchTotals.blocks},${matchTotals.blockErrors},${formatBlockDelta(matchTotals)},${matchTotals.sr3},${matchTotals.sr2},${matchTotals.sr1},${matchTotals.sre},${receiveAttempts(matchTotals)},${totalPassRating},${matchTotals.serveInPlay},${matchTotals.aces},${matchTotals.serveErrors},${totalServePct}`
     );
     return `# ${matchLabel}\n${header}\n${lines.join("\n")}`;
   }, [players, stats, matchLabel]);
@@ -1170,6 +1282,7 @@ export default function App() {
       totals.assists > 0 ||
       totals.digs > 0 ||
       totals.blocks > 0 ||
+      totals.blockErrors > 0 ||
       totals.sr > 0 ||
       totals.sr3 > 0 ||
       totals.sr2 > 0 ||
@@ -1200,6 +1313,8 @@ export default function App() {
       String(line.assists),
       String(line.digs),
       String(line.blocks),
+      String(line.blockErrors),
+      formatBlockDelta(line),
       String(line.sr3),
       String(line.sr2),
       String(line.sr1),
@@ -1228,6 +1343,8 @@ export default function App() {
     String(viewTotals.assists),
     String(viewTotals.digs),
     String(viewTotals.blocks),
+    String(viewTotals.blockErrors),
+    formatBlockDelta(viewTotals),
     String(viewTotals.sr3),
     String(viewTotals.sr2),
     String(viewTotals.sr1),
@@ -1267,7 +1384,8 @@ export default function App() {
     } else if (
       kind === "errors" ||
       kind === "sre" ||
-      kind === "serveErrors"
+      kind === "serveErrors" ||
+      kind === "blockErrors"
     ) {
       background = theme.fill.dangerSubtle;
     } else if (
@@ -1428,7 +1546,9 @@ export default function App() {
               <th style={cellStyle}>Hit %</th>
               <th style={cellStyle}>Ast</th>
               <th style={cellStyle}>Dig</th>
-              <th style={cellStyle}>Blk</th>
+              <th style={cellStyle}>BLK</th>
+              <th style={cellStyle}>BE</th>
+              <th style={cellStyle}>+/-</th>
               <th style={cellStyle}>SR3</th>
               <th style={cellStyle}>SR2</th>
               <th style={cellStyle}>SR1</th>
@@ -1466,6 +1586,8 @@ export default function App() {
                   <td style={cellStyle}>{line.assists}</td>
                   <td style={cellStyle}>{line.digs}</td>
                   <td style={cellStyle}>{line.blocks}</td>
+                  <td style={cellStyle}>{line.blockErrors}</td>
+                  <td style={cellStyle}>{formatBlockDelta(line)}</td>
                   <td style={cellStyle}>{line.sr3}</td>
                   <td style={cellStyle}>{line.sr2}</td>
                   <td style={cellStyle}>{line.sr1}</td>
@@ -1494,6 +1616,8 @@ export default function App() {
               <td style={cellStyle}>{totals.assists}</td>
               <td style={cellStyle}>{totals.digs}</td>
               <td style={cellStyle}>{totals.blocks}</td>
+              <td style={cellStyle}>{totals.blockErrors}</td>
+              <td style={cellStyle}>{formatBlockDelta(totals)}</td>
               <td style={cellStyle}>{totals.sr3}</td>
               <td style={cellStyle}>{totals.sr2}</td>
               <td style={cellStyle}>{totals.sr1}</td>
@@ -1750,9 +1874,9 @@ export default function App() {
               tone: totalTone,
             },
             {
-              value: `${viewTotals.digs} / ${viewTotals.blocks}`,
+              value: `${viewTotals.digs} / ${formatBlockDelta(viewTotals)}`,
               label: "Digs / Blocks",
-              detail: SET_LABELS[activeView],
+              detail: `${viewTotals.blocks} BLK · ${viewTotals.blockErrors} BE`,
             },
             {
               value: viewPassRating,
@@ -1879,7 +2003,7 @@ export default function App() {
               fontSize: theme.font.caption.fontSize,
             }}
           >
-            Listening. Say a player and a stat, like “Mikey ace”, “Khloe pass three”, “Bailey serve receive error”, or “Brenna dig”. A pass needs a rating of 3, 2, or 1. It keeps listening after each stat. Tap buttons still work.
+            Listening. Say a player, a category, and a number, like “Mikaela receive 3”, “Bailey block plus one”, “Khloe kill”, or “number 4 dig”. Receive and block need a number. It keeps listening after each stat. Tap buttons still work.
           </div>
         ) : null}
         {voiceToast ? (
@@ -2017,7 +2141,35 @@ export default function App() {
 
                   <div className="av-group-2" style={groupGrid(2, true)}>
                     {renderTapButton(player, "digs", "Dig", line.digs)}
-                    {renderTapButton(player, "blocks", "Blk", line.blocks)}
+                    <button
+                      type="button"
+                      disabled={isMatchView}
+                      className="av-tap av-blk-btn"
+                      aria-haspopup="menu"
+                      aria-expanded={statMenu?.kind === "blk" && statMenu.playerId === player.id}
+                      aria-label={`Block for ${player.name}`}
+                      onClick={(event) => toggleStatMenu("blk", player.id, event.currentTarget, 108)}
+                      style={tapButtonStyle("blocks")}
+                    >
+                      <span
+                        style={{
+                          fontSize: theme.font.body2.fontSize,
+                          fontWeight: theme.weight.semibold,
+                          lineHeight: "1.1",
+                        }}
+                      >
+                        Blk {formatBlockDelta(line)}
+                      </span>
+                      <span
+                        style={{
+                          fontFamily: theme.font.mono,
+                          fontSize: theme.font.caption.fontSize,
+                          color: theme.text.secondary,
+                        }}
+                      >
+                        {line.blocks}/{line.blockErrors}
+                      </span>
+                    </button>
                   </div>
 
                   <div className="av-group-2" style={groupGrid(2, true)}>
@@ -2026,9 +2178,9 @@ export default function App() {
                       disabled={isMatchView}
                       className="av-tap av-sr-btn"
                       aria-haspopup="menu"
-                      aria-expanded={srMenu?.playerId === player.id}
+                      aria-expanded={statMenu?.kind === "sr" && statMenu.playerId === player.id}
                       aria-label={`Serve receive for ${player.name}`}
-                      onClick={(event) => toggleSrMenu(player.id, event.currentTarget)}
+                      onClick={(event) => toggleStatMenu("sr", player.id, event.currentTarget, 154)}
                       style={tapButtonStyle("sr3")}
                     >
                       <span
@@ -2148,7 +2300,7 @@ export default function App() {
                       fontFamily: theme.font.mono,
                     }}
                   >
-                    K:{line.kills} E:{line.errors} TA:{ta} ({pct}) · Ast:{line.assists} · D:{line.digs} B:{line.blocks} · Pass:{formatPassRating(line)} ({receiveAttempts(line)}){line.sr > 0 ? ` · unrated ${line.sr}` : ""} · In:{line.serveInPlay} Ace:{line.aces} SE:{line.serveErrors}
+                    K:{line.kills} E:{line.errors} TA:{ta} ({pct}) · Ast:{line.assists} · D:{line.digs} B:{formatBlockDelta(line)} ({line.blocks}/{line.blockErrors}) · Pass:{formatPassRating(line)} ({receiveAttempts(line)}){line.sr > 0 ? ` · unrated ${line.sr}` : ""} · In:{line.serveInPlay} Ace:{line.aces} SE:{line.serveErrors}
                   </div>
                 </div>
               </div>
@@ -2181,7 +2333,9 @@ export default function App() {
               "Hit %",
               "Ast",
               "Dig",
-              "Blk",
+              "BLK",
+              "BE",
+              "BLK +/-",
               "SR3",
               "SR2",
               "SR1",
@@ -2196,6 +2350,9 @@ export default function App() {
             align={[
               "start",
               "start",
+              "end",
+              "end",
+              "end",
               "end",
               "end",
               "end",
@@ -2270,9 +2427,9 @@ export default function App() {
             },
             {
               lead: "Blk",
-              title: "Stuff block that scores a point at the net",
+              title: "Stuff block or block error",
               detail:
-                "Tap when a player blocks an opponent's attack directly back for a point.",
+                "Tap Blk, then +1 Block for a stuff that scores, or −1 Block Error for a block into the net or out of bounds. BLK +/- = blocks minus block errors.",
             },
             {
               lead: "SR / SRE",
@@ -2422,22 +2579,33 @@ export default function App() {
       >
         <CodeBlock language="csv">{csvText}</CodeBlock>
       </Section>
-      {srMenu && !isMatchView
+      {statMenu && !isMatchView
         ? (() => {
-            const player = players.find((p: Player) => p.id === srMenu.playerId);
+            const player = players.find((p: Player) => p.id === statMenu.playerId);
             if (!player) return null;
             const line = getPlayerLineForView(player.id, activeView);
-            const options: { key: "sr3" | "sr2" | "sr1"; label: string }[] = [
-              { key: "sr3", label: "3 – Perfect (setter has all options)" },
-              { key: "sr2", label: "2 – Good (setter has limited options)" },
-              { key: "sr1", label: "1 – Poor (only a high ball)" },
-            ];
+            const options: { key: StatKey; label: string }[] =
+              statMenu.kind === "blk"
+                ? [
+                    { key: "blocks", label: "+1 Block" },
+                    { key: "blockErrors", label: "−1 Block Error" },
+                  ]
+                : [
+                    { key: "sr3", label: "3 – Perfect (setter has all options)" },
+                    { key: "sr2", label: "2 – Good (setter has limited options)" },
+                    { key: "sr1", label: "1 – Poor (only a high ball)" },
+                  ];
+            const menuClass = statMenu.kind === "blk" ? "av-blk-menu" : "av-sr-menu";
+            const menuLabel =
+              statMenu.kind === "blk"
+                ? `Block for ${player.name}`
+                : `Pass rating for ${player.name}`;
             return (
               <div
-                className="av-sr-menu"
+                className={menuClass}
                 role="menu"
-                aria-label={`Pass rating for ${player.name}`}
-                style={{ top: srMenu.top, left: srMenu.left }}
+                aria-label={menuLabel}
+                style={{ top: statMenu.top, left: statMenu.left }}
               >
                 {options.map((option) => (
                   <button
@@ -2447,7 +2615,7 @@ export default function App() {
                     className="av-sr-option"
                     onClick={() => {
                       recordTap(player, option.key);
-                      setSrMenu(null);
+                      setStatMenu(null);
                     }}
                   >
                     <span>{option.label}</span>
@@ -2469,6 +2637,9 @@ export {
   PLAYER_COLORS,
   parseVoice,
   voiceReceivePrompt,
+  voiceNeedNumber,
+  voiceHeardLine,
+  formatBlockDelta,
   sanitizeLine,
   sanitizeHistory,
   formatHitPct,

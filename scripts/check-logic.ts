@@ -4,6 +4,7 @@ import {
   PLAYER_COLORS,
   SET_COLORS,
   STORAGE_KEY,
+  formatBlockDelta,
   formatHitPct,
   formatPassRating,
   formatServePct,
@@ -14,6 +15,8 @@ import {
   sanitizeHistory,
   sanitizeLine,
   totalAttempts,
+  voiceHeardLine,
+  voiceNeedNumber,
   voiceReceivePrompt,
 } from "../src/App";
 
@@ -79,6 +82,7 @@ const receiveLine = (partial: Record<string, number>) =>
     assists: 0,
     digs: 0,
     blocks: 0,
+    blockErrors: 0,
     sr: 0,
     sr3: 0,
     sr2: 0,
@@ -116,6 +120,16 @@ assert.equal(migrated.sr1, 0);
 assert.equal(migrated.sre, 1);
 assert.equal(formatPassRating(migrated), "0.00");
 assert.equal(sanitizeLine({ sr: "4", sr3: Number.NaN, kills: -1, blocks: 2 }).blocks, 2);
+const keptBlocks = sanitizeLine({ blocks: 4, blockError: 9, kills: 1, digs: 2 });
+assert.equal(keptBlocks.blocks, 4);
+assert.equal(keptBlocks.blockErrors, 0);
+assert.equal(keptBlocks.kills, 1);
+assert.equal(keptBlocks.digs, 2);
+assert.equal(formatBlockDelta(keptBlocks), "+4");
+assert.equal(formatBlockDelta(sanitizeLine({ blocks: 2, blockErrors: 1 })), "+1");
+assert.equal(formatBlockDelta(sanitizeLine({ blocks: 1, blockErrors: 1 })), "0");
+assert.equal(formatBlockDelta(sanitizeLine({ blocks: 1, blockErrors: 2 })), "\u22121");
+assert.equal(formatBlockDelta(sanitizeLine({})), "0");
 assert.equal(sanitizeLine({ sr: "4", kills: -1 }).sr, 0);
 assert.equal(sanitizeLine(null).sr3, 0);
 assert.equal(
@@ -145,6 +159,7 @@ assert.equal(
     assists: 0,
     digs: 0,
     blocks: 0,
+    blockErrors: 0,
     sr: 0,
     sr3: 0,
     sr2: 0,
@@ -165,7 +180,16 @@ assert.deepEqual(heard("Mikey ace"), ["p1:aces"]);
 assert.deepEqual(heard("Khloe kill"), ["p3:kills"]);
 assert.deepEqual(heard("Bailey serve receive error"), ["p4:sre"]);
 assert.deepEqual(heard("eight dig"), ["p8:digs"]);
-assert.deepEqual(heard("21 block"), ["p21:blocks"]);
+assert.deepEqual(heard("21 block"), []);
+assert.equal(voiceNeedNumber("21 block"), "block");
+assert.deepEqual(heard("21 block plus one"), ["p21:blocks"]);
+assert.deepEqual(heard("21 block error"), ["p21:blockErrors"]);
+assert.deepEqual(heard("Madison block +1"), ["p21:blocks"]);
+assert.deepEqual(heard("Madison block -1"), ["p21:blockErrors"]);
+assert.deepEqual(heard("number 4 block 1"), ["p4:blocks"]);
+assert.deepEqual(heard("number four blk plus one"), ["p4:blocks"]);
+assert.deepEqual(heard("number for block minus one"), ["p4:blockErrors"]);
+assert.deepEqual(heard("Bailey block won"), ["p4:blocks"]);
 assert.deepEqual(heard("twenty two assist"), ["p22:assists"]);
 assert.deepEqual(heard("seventy seven ace"), ["p77:aces"]);
 assert.deepEqual(heard("Samya attack error"), ["p2:errors"]);
@@ -181,6 +205,30 @@ assert.deepEqual(heard("eight pass one"), ["p8:sr1"]);
 assert.deepEqual(heard("pass three"), []);
 assert.deepEqual(heard("Brenna pass"), []);
 assert.deepEqual(heard("5 pass 2"), ["p5:sr2"]);
+assert.deepEqual(heard("1 pass three"), ["p1:sr3"]);
+assert.deepEqual(heard("Khloe receive won"), ["p3:sr1"]);
+assert.deepEqual(heard("4 pass to"), ["p4:sr2"]);
+assert.deepEqual(heard("4 pass too"), ["p4:sr2"]);
+assert.deepEqual(heard("Mikaela reception 3"), ["p1:sr3"]);
+assert.deepEqual(heard("Garcia receive 3"), ["p1:sr3"]);
+assert.deepEqual(heard("Khloe receive zero"), ["p3:sre"]);
+assert.deepEqual(heard("Khloe receive 0"), ["p3:sre"]);
+assert.deepEqual(heard("number 4 receive two"), ["p4:sr2"]);
+assert.equal(voiceNeedNumber("Brenna reception"), "receive");
+assert.equal(voiceNeedNumber("Bailey blk"), "block");
+assert.equal(voiceNeedNumber("Bailey block two"), "block");
+assert.equal(
+  voiceHeardLine(parseVoice("1 pass three", DEFAULT_PLAYERS)),
+  "Heard: #1 Mikaela – Receive 3"
+);
+assert.equal(
+  voiceHeardLine(parseVoice("four block minus one", DEFAULT_PLAYERS)),
+  "Heard: #4 Bailey – Block \u22121"
+);
+assert.equal(
+  voiceHeardLine(parseVoice("number for block plus 1", DEFAULT_PLAYERS)),
+  "Heard: #4 Bailey – Block +1"
+);
 assert.deepEqual(heard("Aubrey serve in"), ["p6:serveInPlay"]);
 assert.deepEqual(heard("Carine serve error"), ["p10:serveErrors"]);
 assert.deepEqual(heard("Maddie dig"), ["p21:digs"]);
