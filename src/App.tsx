@@ -443,6 +443,9 @@ const VOICE_STAT_PHRASES: { words: string[]; key: StatKey }[] = (
     ["block 1", "blocks"],
     ["blocks 1", "blocks"],
     ["blk 1", "blocks"],
+    ["block", "blocks"],
+    ["blocks", "blocks"],
+    ["blk", "blocks"],
     ["serve in play", "serveInPlay"],
     ["serve inplay", "serveInPlay"],
     ["serve in", "serveInPlay"],
@@ -597,8 +600,8 @@ function voiceNeedNumber(text: string): "receive" | "block" | null {
     if (words[i] === "block" || words[i] === "blk" || words[i] === "blocks") {
       const next = words[i + 1];
       const after = words[i + 2];
-      if (next === "error" || next === "1") continue;
-      if ((next === "plus" || next === "minus" || next === "negative") && after === "1") continue;
+      if (!next || next === "error" || next === "1") continue;
+      if ((next === "plus" || next === "minus" || next === "negative") && (!after || after === "1")) continue;
       return "block";
     }
   }
@@ -630,6 +633,29 @@ function splitSentences(text: string): string[] {
     .split(/(?<=[.!?])\s+|\n+/)
     .map((part: string) => part.trim())
     .filter((part: string) => part.length > 0);
+}
+
+function applyCallsToStats(
+  stats: StatsBySet,
+  calls: { playerId: string; stat: string }[],
+  setId: SetId,
+  knownPlayerIds: ReadonlySet<string>
+): { stats: StatsBySet; applied: { playerId: string; stat: StatKey }[] } {
+  const applied: { playerId: string; stat: StatKey }[] = [];
+  let setMap: Record<string, StatLine> = { ...(stats[setId] ?? {}) };
+  for (const call of calls) {
+    if (!knownPlayerIds.has(call.playerId) || !STAT_KEYS.includes(call.stat as StatKey)) continue;
+    const stat = call.stat as StatKey;
+    const existing = setMap[call.playerId] ?? EMPTY_LINE;
+    const current = existing[stat];
+    const count = typeof current === "number" && Number.isFinite(current) ? current : 0;
+    setMap = {
+      ...setMap,
+      [call.playerId]: { ...existing, [stat]: count + 1 },
+    };
+    applied.push({ playerId: call.playerId, stat });
+  }
+  return { stats: { ...stats, [setId]: setMap }, applied };
 }
 
 function isIosDevice(): boolean {
@@ -1585,16 +1611,50 @@ export default function App() {
   const applyRecording = () => {
     if (!recordingReview) return;
     const chosen = recordingReview.calls.filter((call) => call.checked);
-    if (chosen.length === 0) return;
-    saveImportBackup();
     const target = recordingReview.targetSet;
-    for (const call of chosen) {
-      const player = players.find((item: Player) => item.id === call.playerId);
-      if (!player) continue;
-      recordInto(target, player, call.stat);
+    if (chosen.length === 0) {
+      setRecordingNote("No stats selected to add.");
+      setRecordingReview(null);
+      return;
+    }
+    const known = new Set(players.map((player: Player) => player.id));
+    const result = applyCallsToStats(stats, chosen, target, known);
+    setStats(result.stats);
+    if (result.applied.length > 0) {
+      setHistory((prev: HistoryEntry[]) => [
+        ...prev,
+        ...result.applied.map((call) => {
+          const player = players.find((item: Player) => item.id === call.playerId);
+          return {
+            setId: target,
+            playerId: call.playerId,
+            stat: call.stat,
+            playerLabel: player ? playerTag(player) : call.playerId,
+          };
+        }),
+      ]);
     }
     setActiveView(target);
     setRecordingReview(null);
+    let backupNote = "";
+    try {
+      window.localStorage.setItem(
+        IMPORT_BACKUP_KEY,
+        JSON.stringify({ matchLabel, activeView, players, stats, history })
+      );
+      setHasImportBackup(true);
+    } catch {
+      backupNote = " Undo backup could not be saved.";
+      setRecordingDetail(
+        `stage: save backup\nmessage: localStorage rejected the undo backup\nstats were still added`
+      );
+    }
+    const label = SET_LABELS[target] ?? "Set 1";
+    setRecordingNote(
+      result.applied.length > 0
+        ? `Added ${result.applied.length} ${result.applied.length === 1 ? "stat" : "stats"} to ${label}.${backupNote}`
+        : `Couldn't match those calls to the roster.${backupNote}`
+    );
   };
 
   const hasSetStats = (sid: SetId): boolean => {
@@ -2670,7 +2730,7 @@ export default function App() {
         }
       >
         {recordingNote ? (
-          <p className="av-recording-note">
+          <p className="av-recording-note av-toast" role="status">
             {recordingNote}{" "}
             {recordingDetail ? (
               <button
@@ -3210,6 +3270,7 @@ export {
   SET_COLORS,
   PLAYER_COLORS,
   parseVoice,
+  applyCallsToStats,
   voiceReceivePrompt,
   voiceNeedNumber,
   voiceHeardLine,

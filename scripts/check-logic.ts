@@ -9,6 +9,7 @@ import {
   formatPassRating,
   formatServePct,
   hitPctTone,
+  applyCallsToStats,
   parseVoice,
   receiveAttempts,
   receivePoints,
@@ -180,8 +181,12 @@ assert.deepEqual(heard("Mikey ace"), ["p1:aces"]);
 assert.deepEqual(heard("Khloe kill"), ["p3:kills"]);
 assert.deepEqual(heard("Bailey serve receive error"), ["p4:sre"]);
 assert.deepEqual(heard("eight dig"), ["p8:digs"]);
-assert.deepEqual(heard("21 block"), []);
-assert.equal(voiceNeedNumber("21 block"), "block");
+assert.deepEqual(heard("21 block"), ["p21:blocks"]);
+assert.equal(voiceNeedNumber("21 block"), null);
+assert.deepEqual(heard("Samaya block"), ["p2:blocks"]);
+assert.deepEqual(heard("Sa'mya block"), ["p2:blocks"]);
+assert.deepEqual(heard("Mikaela assist"), ["p1:assists"]);
+assert.deepEqual(heard("Carine kill"), ["p10:kills"]);
 assert.deepEqual(heard("21 block plus one"), ["p21:blocks"]);
 assert.deepEqual(heard("21 block error"), ["p21:blockErrors"]);
 assert.deepEqual(heard("Madison block +1"), ["p21:blocks"]);
@@ -215,7 +220,7 @@ assert.deepEqual(heard("Khloe receive zero"), ["p3:sre"]);
 assert.deepEqual(heard("Khloe receive 0"), ["p3:sre"]);
 assert.deepEqual(heard("number 4 receive two"), ["p4:sr2"]);
 assert.equal(voiceNeedNumber("Brenna reception"), "receive");
-assert.equal(voiceNeedNumber("Bailey blk"), "block");
+assert.equal(voiceNeedNumber("Bailey blk"), null);
 assert.equal(voiceNeedNumber("Bailey block two"), "block");
 assert.equal(
   voiceHeardLine(parseVoice("1 pass three", DEFAULT_PLAYERS)),
@@ -235,6 +240,33 @@ assert.deepEqual(heard("Maddie dig"), ["p21:digs"]);
 assert.deepEqual(heard("ace Natalia"), ["p77:aces"]);
 assert.deepEqual(heard("Mikey kill Khloe dig"), ["p1:kills", "p3:digs"]);
 assert.deepEqual(heard("noise"), []);
+
+const applied = applyCallsToStats(
+  {
+    set1: {},
+    set2: {},
+    set3: {},
+    set4: {},
+    set5: {},
+  },
+  [
+    { playerId: "p1", stat: "assists" },
+    { playerId: "p2", stat: "blocks" },
+    { playerId: "p10", stat: "kills" },
+    { playerId: "missing", stat: "kills" },
+    { playerId: "p1", stat: "not-a-stat" },
+  ],
+  "set1",
+  new Set(["p1", "p2", "p10"])
+);
+assert.equal(applied.applied.length, 3);
+assert.equal(applied.stats.set1.p1.assists, 1);
+assert.equal(applied.stats.set1.p2.blocks, 1);
+assert.equal(applied.stats.set1.p10.kills, 1);
+assert.equal(applied.stats.set1.p10.kills + applied.stats.set1.p10.errors + applied.stats.set1.p10.inPlay, 1);
+assert.equal(applied.stats.set2.p1, undefined);
+const again = applyCallsToStats(applied.stats, [{ playerId: "p1", stat: "assists" }], "set1", new Set(["p1"]));
+assert.equal(again.stats.set1.p1.assists, 2);
 assert.deepEqual(heard("Mikaela serve receive three"), ["p1:sr3"]);
 assert.deepEqual(heard("Mikayla serve received three"), ["p1:sr3"]);
 assert.deepEqual(heard("Number four kill"), ["p4:kills"]);
