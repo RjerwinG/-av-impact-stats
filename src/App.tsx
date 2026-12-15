@@ -12,8 +12,10 @@ import {
   useGrokTheme,
   type TableCell,
 } from "./ui";
+import { parseStatImport, type ImportPlan, type ImportSetId, type ImportedLine } from "./importStats";
 
 const STORAGE_KEY = "av-impact-stats-v1";
+const IMPORT_BACKUP_KEY = "av-impact-stats-v1-backup";
 
 function loadSaved(): Record<string, unknown> | null {
   try {
@@ -685,6 +687,14 @@ export default function App() {
   const [history, setHistory] = useState<HistoryEntry[]>(
     sanitizeHistory(SAVED?.history)
   );
+  const [importPlan, setImportPlan] = useState<ImportPlan | null>(null);
+  const [hasImportBackup, setHasImportBackup] = useState<boolean>(() => {
+    try {
+      return Boolean(window.localStorage.getItem(IMPORT_BACKUP_KEY));
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
     try {
@@ -1268,6 +1278,89 @@ export default function App() {
   const printStatSheet = () => {
     if (typeof window !== "undefined" && typeof window.print === "function") {
       window.print();
+    }
+  };
+
+  const fallbackImportSet = (): ImportSetId => (activeView === "match" ? "set1" : activeView);
+
+  const onImportFile = (event: { target: HTMLInputElement }) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === "string" ? reader.result : "";
+      setImportPlan(parseStatImport(text, players, fallbackImportSet()));
+    };
+    reader.onerror = () => {
+      setImportPlan({
+        bySet: {},
+        sets: [],
+        matched: [],
+        issues: [{ row: 1, message: "Couldn't read that file." }],
+        totals: { kills: 0, errors: 0, blocks: 0, blockErrors: 0, aces: 0 },
+      });
+    };
+    reader.readAsText(file);
+  };
+
+  const applyImport = () => {
+    if (!importPlan || importPlan.matched.length === 0) return;
+    try {
+      window.localStorage.setItem(
+        IMPORT_BACKUP_KEY,
+        JSON.stringify({ matchLabel, activeView, players, stats, history })
+      );
+      setHasImportBackup(true);
+    } catch {
+      // still apply; the sheet itself remains the working copy
+    }
+    const incoming = importPlan.bySet;
+    setStats((prev: StatsBySet) => {
+      const next: StatsBySet = { ...prev };
+      for (const setId of importPlan.sets) {
+        const rows = incoming[setId];
+        if (!rows) continue;
+        const setMap = { ...next[setId] };
+        for (const [playerId, line] of Object.entries(rows)) {
+          setMap[playerId] = { ...EMPTY_LINE, ...(line as ImportedLine) };
+        }
+        next[setId] = setMap;
+      }
+      return next;
+    });
+    setHistory((prev: HistoryEntry[]) =>
+      prev.filter((entry: HistoryEntry) => {
+        const rows = incoming[entry.setId];
+        return !rows || rows[entry.playerId] == null;
+      })
+    );
+    if (importPlan.sets.length === 1) setActiveView(importPlan.sets[0]);
+    setImportPlan(null);
+  };
+
+  const restoreImportBackup = () => {
+    try {
+      const raw = window.localStorage.getItem(IMPORT_BACKUP_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as Record<string, unknown>;
+      if (typeof saved.matchLabel === "string") setMatchLabel(saved.matchLabel);
+      if (typeof saved.activeView === "string") setActiveView(saved.activeView as SetView);
+      if (Array.isArray(saved.players)) setPlayers(saved.players as Player[]);
+      if (saved.stats && typeof saved.stats === "object") {
+        const base = createEmptyStats();
+        const rec = saved.stats as Record<string, Record<string, unknown>>;
+        for (const sid of SET_IDS) {
+          const setMap = rec[sid] && typeof rec[sid] === "object" ? rec[sid] : {};
+          for (const pid of Object.keys(setMap)) base[sid][pid] = sanitizeLine(setMap[pid]);
+        }
+        setStats(base);
+      }
+      setHistory(sanitizeHistory(saved.history));
+      window.localStorage.removeItem(IMPORT_BACKUP_KEY);
+      setHasImportBackup(false);
+    } catch {
+      // leave the current sheet in place
     }
   };
 
@@ -2313,12 +2406,24 @@ export default function App() {
         heading={`Box Score — ${SET_LABELS[activeView]}`}
         caption="Includes every player on the roster (on court and bench). Use Print / PDF for a full landscape stat sheet."
         actions={
-          <div className="av-no-print">
+          <div className="av-no-print av-sheet-actions">
             <Button
               label="Print / PDF"
               variant="primary"
               onClick={printStatSheet}
             />
+            <label className="av-file-btn">
+              Import
+              <input
+                type="file"
+                accept=".csv,text/csv,.json"
+                aria-label="Import stats CSV"
+                onChange={onImportFile}
+              />
+            </label>
+            {hasImportBackup ? (
+              <Button label="Undo import" variant="quiet" onClick={restoreImportBackup} />
+            ) : null}
           </div>
         }
       >
@@ -2570,15 +2675,98 @@ export default function App() {
         collapsible
         defaultOpen={false}
         actions={
-          <Button
-            label={copied ? "Copied CSV" : "Copy CSV"}
-            variant="primary"
-            onClick={copyCsv}
-          />
+          <div className="av-sheet-actions">
+            <Button
+              label={copied ? "Copied CSV" : "Copy CSV"}
+              variant="primary"
+              onClick={copyCsv}
+            />
+            <label className="av-file-btn">
+              Import
+              <input
+                type="file"
+                accept=".csv,text/csv,.json"
+                aria-label="Import stats CSV"
+                onChange={onImportFile}
+              />
+            </label>
+            {hasImportBackup ? (
+              <Button label="Undo import" variant="quiet" onClick={restoreImportBackup} />
+            ) : null}
+          </div>
         }
       >
         <CodeBlock language="csv">{csvText}</CodeBlock>
       </Section>
+      {importPlan ? (
+        <div className="av-modal-back" role="presentation">
+          <div
+            className="av-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="import-title"
+          >
+            <h2 id="import-title">Import stats?</h2>
+            <p>
+              {importPlan.sets.length === 0
+                ? "Nothing matched the roster."
+                : `Loads ${importPlan.matched.length} player ${importPlan.matched.length === 1 ? "line" : "lines"} into ${importPlan.sets
+                    .map((setId: ImportSetId) => SET_LABELS[setId])
+                    .join(", ")}.`}
+            </p>
+            {importPlan.matched.length > 0 ? (
+              <p>
+                Totals in the file: {importPlan.totals.kills} kills, {importPlan.totals.errors} attack errors,{" "}
+                {importPlan.totals.blocks} blocks, {importPlan.totals.blockErrors} block errors,{" "}
+                {importPlan.totals.aces} aces. Derived columns are recalculated.
+              </p>
+            ) : null}
+            {importPlan.matched.length > 0 ? (
+              <ul className="av-import-list">
+                {importPlan.matched.slice(0, 8).map((row) => (
+                  <li key={`${row.setId}-${row.playerId}`}>
+                    {SET_LABELS[row.setId]} · #{row.number} {row.name}
+                  </li>
+                ))}
+                {importPlan.matched.length > 8 ? <li>and {importPlan.matched.length - 8} more</li> : null}
+              </ul>
+            ) : null}
+            {importPlan.sets.some((setId: ImportSetId) => hasSetStats(setId)) ? (
+              <p className="av-import-warn">
+                {importPlan.sets
+                  .filter((setId: ImportSetId) => hasSetStats(setId))
+                  .map((setId: ImportSetId) => SET_LABELS[setId])
+                  .join(", ")}{" "}
+                already {importPlan.sets.filter((setId: ImportSetId) => hasSetStats(setId)).length === 1 ? "has" : "have"} stats.
+                Replace overwrites those players in the listed sets.
+              </p>
+            ) : null}
+            {importPlan.issues.length > 0 ? (
+              <div>
+                <p>Not imported:</p>
+                <ul className="av-import-list">
+                  {importPlan.issues.map((issue) => (
+                    <li key={`${issue.row}-${issue.message}`}>
+                      Row {issue.row}: {issue.message}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            <div className="av-sheet-actions">
+              <Button
+                label={
+                  importPlan.sets.some((setId: ImportSetId) => hasSetStats(setId)) ? "Replace" : "Import"
+                }
+                variant="primary"
+                disabled={importPlan.matched.length === 0}
+                onClick={applyImport}
+              />
+              <Button label="Cancel" variant="quiet" onClick={() => setImportPlan(null)} />
+            </div>
+          </div>
+        </div>
+      ) : null}
       {statMenu && !isMatchView
         ? (() => {
             const player = players.find((p: Player) => p.id === statMenu.playerId);

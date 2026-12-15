@@ -339,6 +339,73 @@ h1::before {
   touch-action: manipulation;
 }
 
+.av-sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.av-file-btn {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.av-file-btn input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px;
+}
+
+.av-modal-back {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(12, 18, 24, 0.48);
+}
+
+.av-modal {
+  width: min(520px, 100%);
+  max-height: min(80vh, 680px);
+  overflow: auto;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-base);
+  color: var(--text-primary);
+}
+
+.av-modal h2 {
+  margin: 0 0 8px;
+}
+
+.av-import-list {
+  margin: 8px 0;
+  padding-left: 18px;
+}
+
+.av-import-warn {
+  color: var(--text-danger);
+  font-weight: 650;
+}
+
 .av-sr-option span:last-child {
   font-family: var(--font-mono);
   font-weight: 700;
