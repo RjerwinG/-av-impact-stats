@@ -94,6 +94,15 @@ assert.equal(baPlan.bySet.set1?.p4?.blockErrors, 1);
 assert.equal(baPlan.bySet.set1?.p4?.assists, 1);
 assert.equal(baPlan.totals.blockAssists, 3);
 
+const withTally = `# #@$!& 4
+#,Player,K,Ast
+1,Mikaela Rae Garcia,2,1
+`;
+const tallyPlan = parseStatImport(withTally, roster, "set1");
+assert.equal(tallyPlan.bySet.set1?.p1?.kills, 2);
+assert.equal(tallyPlan.bySet.set1?.p1?.assists, 1);
+assert.equal(tallyPlan.issues.length, 0);
+
 assert.equal(setIdFromLabel("Set 4"), "set4");
 assert.equal(setIdFromLabel("S-5"), "set5");
 assert.equal(setIdFromLabel("Set 9"), null);

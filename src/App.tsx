@@ -14,6 +14,7 @@ import {
 } from "./ui";
 import { createRecordingContext, decodeRecording } from "./decodeAudio";
 import { parseStatImport, type ImportPlan, type ImportSetId, type ImportedLine } from "./importStats";
+import { countSwears, withoutSwears } from "./swears";
 
 const STORAGE_KEY = "av-impact-stats-v1";
 const IMPORT_BACKUP_KEY = "av-impact-stats-v1-backup";
@@ -83,6 +84,7 @@ interface HistoryEntry {
   playerId: string;
   stat: StatKey;
   playerLabel: string;
+  swears?: number;
 }
 
 type StatsBySet = Record<SetId, Record<string, StatLine>>;
@@ -660,7 +662,7 @@ function matchVoicePlayer(token: string, players: Player[]): Player | null {
 }
 
 function voiceNeedNumber(text: string): "receive" | "block" | null {
-  const words = voiceWords(text);
+  const words = voiceWords(withoutSwears(text));
   for (let i = 0; i < words.length; i++) {
     if (words[i] === "serve" && words[i + 1] === "receive") {
       const next = words[i + 2];
@@ -773,10 +775,11 @@ interface RecordingReview {
   modelBytes: number;
   seconds: number;
   transcript: string;
+  swears: number;
 }
 
 function parseVoice(text: string, players: Player[]): VoiceHit[] {
-  const words = voiceWords(text);
+  const words = voiceWords(withoutSwears(text));
   const hits: VoiceHit[] = [];
   let pending: { player: Player; spoken: string } | null = null;
   let pendingStat: StatKey | null = null;
@@ -847,6 +850,11 @@ export default function App() {
   const [history, setHistory] = useState<HistoryEntry[]>(
     sanitizeHistory(SAVED?.history)
   );
+  const [swearCount, setSwearCount] = useState<number>(() => {
+    const saved = SAVED?.swearCount;
+    return typeof saved === "number" && Number.isFinite(saved) && saved > 0 ? Math.floor(saved) : 0;
+  });
+  const [swearMenu, setSwearMenu] = useState<{ top: number; left: number } | null>(null);
   const [importPlan, setImportPlan] = useState<ImportPlan | null>(null);
   const [recordingNote, setRecordingNote] = useState<string | null>(null);
   const [recordingDetail, setRecordingDetail] = useState<string | null>(null);
@@ -866,12 +874,12 @@ export default function App() {
     try {
       window.localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ matchLabel, activeView, players, stats, history })
+        JSON.stringify({ matchLabel, activeView, players, stats, history, swearCount })
       );
     } catch {
       // storage unavailable; nothing to do
     }
-  }, [matchLabel, activeView, players, stats, history]);
+  }, [matchLabel, activeView, players, stats, history, swearCount]);
 
   const [subbingOutId, setSubbingOutId] = useState<string | null>(null);
   const [subbingInId, setSubbingInId] = useState<string | null>(null);
@@ -937,7 +945,7 @@ export default function App() {
     viewTotals.serveErrors
   );
 
-  const recordInto = (targetSet: SetId, player: Player, stat: StatKey) => {
+  const recordInto = (targetSet: SetId, player: Player, stat: StatKey, swears = 0) => {
     setStats((prev: StatsBySet) => {
       const setMap = prev[targetSet];
       const existing = setMap[player.id] ?? EMPTY_LINE;
@@ -952,6 +960,7 @@ export default function App() {
         },
       };
     });
+    if (swears > 0) setSwearCount((count) => count + swears);
     setHistory((prev: HistoryEntry[]) => [
       ...prev,
       {
@@ -959,13 +968,14 @@ export default function App() {
         playerId: player.id,
         stat,
         playerLabel: playerTag(player),
+        ...(swears > 0 ? { swears } : {}),
       },
     ]);
   };
 
-  const recordTap = (player: Player, stat: StatKey) => {
+  const recordTap = (player: Player, stat: StatKey, swears = 0) => {
     if (isMatchView) return;
-    recordInto(activeView, player, stat);
+    recordInto(activeView, player, stat, swears);
   };
 
   const [voiceOn, setVoiceOn] = useState<boolean>(false);
@@ -1022,6 +1032,10 @@ export default function App() {
   applyRef.current = (transcript: string) => {
     try {
       const hits = parseVoice(transcript, players);
+      const swears = countSwears(transcript);
+      if (hits.length === 0 || isMatchView) {
+        if (swears > 0) setSwearCount((count) => count + swears);
+      }
       if (hits.length === 0) {
         const t = transcript.trim();
         const need = t ? voiceNeedNumber(t) : null;
@@ -1031,7 +1045,12 @@ export default function App() {
           voiceToastRef.current(msg, "info", 2200);
           return;
         }
-        if (t) voiceToastRef.current(`Didn't catch that: ${t.slice(0, 40)}`, "info", 1800);
+        const cleaned = withoutSwears(t).replace(/\s+/g, " ").trim();
+        voiceToastRef.current(
+          cleaned ? `Didn't catch that: ${cleaned.slice(0, 40)}` : "Didn't catch that",
+          "info",
+          1800
+        );
         return;
       }
       const heard = voiceHeardLine(hits);
@@ -1040,7 +1059,7 @@ export default function App() {
         voiceToastRef.current("Match Total is view-only. Pick S-1 to S-5 to record.", "warn", 2500);
         return;
       }
-      for (const h of hits) recordTap(h.player, h.key);
+      hits.forEach((hit, index) => recordTap(hit.player, hit.key, index === hits.length - 1 ? swears : 0));
       voiceToastRef.current(heard, "ok", 2000);
     } catch {
       // ignore anything unexpected; voice must never break the page
@@ -1097,8 +1116,10 @@ export default function App() {
           if (res && res.isFinal && res[0]) {
             sessionHadResultRef.current = true;
             noResultEndsRef.current = [];
-            setVoiceStatus(`Heard: ${res[0].transcript}`);
-            applyRef.current(res[0].transcript);
+            const spoken = res[0].transcript;
+            const heardText = withoutSwears(spoken).replace(/\s+/g, " ").trim();
+            setVoiceStatus(`Heard: ${heardText || "…"}`);
+            applyRef.current(spoken);
           }
         }
       } catch {
@@ -1299,6 +1320,8 @@ export default function App() {
         },
       };
     });
+    const dropped = typeof last.swears === "number" && last.swears > 0 ? Math.floor(last.swears) : 0;
+    if (dropped > 0) setSwearCount((count) => Math.max(0, count - dropped));
     setHistory((prev: HistoryEntry[]) => prev.slice(0, -1));
   };
 
@@ -1306,6 +1329,7 @@ export default function App() {
     if (isMatchView) {
       setStats(createEmptyStats());
       setHistory([]);
+      setSwearCount(0);
       return;
     }
     const targetSet = activeView;
@@ -1432,8 +1456,8 @@ export default function App() {
     lines.push(
       `TEAM TOTAL,,,${matchTotals.kills},${matchTotals.errors},${matchTotals.inPlay},${totalTa},${totalPct},${matchTotals.assists},${matchTotals.digs},${matchTotals.blocks},${matchTotals.blockAssists},${matchTotals.blockErrors},${formatBlockTotal(matchTotals)},${formatBlockDelta(matchTotals)},${matchTotals.sr3},${matchTotals.sr2},${matchTotals.sr1},${matchTotals.sre},${receiveAttempts(matchTotals)},${totalPassRating},${matchTotals.serveInPlay},${matchTotals.aces},${matchTotals.serveErrors},${totalServePct}`
     );
-    return `# ${matchLabel}\n${header}\n${lines.join("\n")}`;
-  }, [players, stats, matchLabel]);
+    return `# ${matchLabel}\n# #@$!& ${swearCount}\n${header}\n${lines.join("\n")}`;
+  }, [players, stats, matchLabel, swearCount]);
 
   const copyCsv = () => {
     if (typeof navigator !== "undefined" && navigator.clipboard) {
@@ -1477,7 +1501,7 @@ export default function App() {
     try {
       window.localStorage.setItem(
         IMPORT_BACKUP_KEY,
-        JSON.stringify({ matchLabel, activeView, players, stats, history })
+        JSON.stringify({ matchLabel, activeView, players, stats, history, swearCount })
       );
       setHasImportBackup(true);
     } catch {
@@ -1530,6 +1554,9 @@ export default function App() {
         setStats(base);
       }
       setHistory(sanitizeHistory(saved.history));
+      if (typeof saved.swearCount === "number" && Number.isFinite(saved.swearCount) && saved.swearCount >= 0) {
+        setSwearCount(Math.floor(saved.swearCount));
+      }
       window.localStorage.removeItem(IMPORT_BACKUP_KEY);
       setHasImportBackup(false);
     } catch {
@@ -1627,16 +1654,19 @@ export default function App() {
       if (message.type !== "done" || !message.chunks) return;
       const calls: ReviewCall[] = [];
       const skipped: { start: number; text: string }[] = [];
+      const transcript = message.chunks.map((chunk) => chunk.text).join(" ");
+      const swears = countSwears(transcript);
       for (const chunk of message.chunks) {
         const sentences = splitSentences(chunk.text);
         const pieces = sentences.length > 0 ? sentences : [chunk.text];
         for (const sentence of pieces) {
+          const shown = withoutSwears(sentence).replace(/\s+/g, " ").trim();
           const hits = parseVoice(sentence, players);
           if (hits.length === 0) {
             const need = voiceNeedNumber(sentence);
             skipped.push({
               start: chunk.start,
-              text: need ? `${sentence} (${voiceNeedMessage(need)})` : sentence,
+              text: need ? `${shown || "…"} (${voiceNeedMessage(need)})` : shown || "…",
             });
             continue;
           }
@@ -1647,7 +1677,7 @@ export default function App() {
               start: chunk.start,
               playerId: hit.player.id,
               stat: hit.key,
-              phrase: sentence,
+              phrase: shown || "…",
             });
           }
         }
@@ -1661,7 +1691,8 @@ export default function App() {
         targetSet: activeView === "match" ? "set1" : activeView,
         modelBytes,
         seconds: (performance.now() - recordingStartedRef.current) / 1000,
-        transcript: message.chunks.map((chunk) => chunk.text).join(" "),
+        transcript: withoutSwears(transcript).replace(/\s+/g, " ").trim(),
+        swears,
       });
     };
 
@@ -1700,7 +1731,8 @@ export default function App() {
     if (!recordingReview) return;
     const chosen = recordingReview.calls.filter((call) => call.checked);
     const target = recordingReview.targetSet;
-    if (chosen.length === 0) {
+    const swearAdd = recordingReview.swears;
+    if (chosen.length === 0 && swearAdd <= 0) {
       setRecordingNote("No stats selected to add.");
       setRecordingReview(null);
       return;
@@ -1708,10 +1740,10 @@ export default function App() {
     const known = new Set(players.map((player: Player) => player.id));
     const result = applyCallsToStats(stats, chosen, target, known);
     setStats(result.stats);
+    if (swearAdd > 0) setSwearCount((count) => count + swearAdd);
     if (result.applied.length > 0) {
-      setHistory((prev: HistoryEntry[]) => [
-        ...prev,
-        ...result.applied.map((call) => {
+      setHistory((prev: HistoryEntry[]) => {
+        const added: HistoryEntry[] = result.applied.map((call) => {
           const player = players.find((item: Player) => item.id === call.playerId);
           return {
             setId: target,
@@ -1719,8 +1751,10 @@ export default function App() {
             stat: call.stat,
             playerLabel: player ? playerTag(player) : call.playerId,
           };
-        }),
-      ]);
+        });
+        if (swearAdd > 0) added[added.length - 1] = { ...added[added.length - 1], swears: swearAdd };
+        return [...prev, ...added];
+      });
     }
     setActiveView(target);
     setRecordingReview(null);
@@ -1728,7 +1762,7 @@ export default function App() {
     try {
       window.localStorage.setItem(
         IMPORT_BACKUP_KEY,
-        JSON.stringify({ matchLabel, activeView, players, stats, history })
+        JSON.stringify({ matchLabel, activeView, players, stats, history, swearCount })
       );
       setHasImportBackup(true);
     } catch {
@@ -1738,11 +1772,15 @@ export default function App() {
       );
     }
     const label = SET_LABELS[target] ?? "Set 1";
-    setRecordingNote(
-      result.applied.length > 0
-        ? `Added ${result.applied.length} ${result.applied.length === 1 ? "stat" : "stats"} to ${label}.${backupNote}`
-        : `Couldn't match those calls to the roster.${backupNote}`
-    );
+    if (result.applied.length > 0) {
+      setRecordingNote(
+        `Added ${result.applied.length} ${result.applied.length === 1 ? "stat" : "stats"} to ${label}.${backupNote}`
+      );
+    } else if (swearAdd <= 0) {
+      setRecordingNote(`Couldn't match those calls to the roster.${backupNote}`);
+    } else {
+      setRecordingNote(backupNote.trim() ? backupNote.trim() : null);
+    }
   };
 
   const hasSetStats = (sid: SetId): boolean => {
@@ -2424,12 +2462,68 @@ export default function App() {
           className="av-no-print av-undo-wrap"
           style={{
             display: "flex",
+            flexWrap: "wrap",
             justifyContent: "flex-end",
             alignItems: "center",
             gap: 8,
             marginTop: 8,
           }}
         >
+          <div className="av-voice-pair">
+          <div className="av-swear-wrap">
+            <button
+              type="button"
+              className="av-swear-chip"
+              aria-label="#@$!& tally"
+              aria-expanded={swearMenu != null}
+              onClick={(event) => {
+                if (swearMenu) {
+                  setSwearMenu(null);
+                  return;
+                }
+                const rect = event.currentTarget.getBoundingClientRect();
+                const menuWidth = 132;
+                const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8));
+                const below = rect.bottom + 4;
+                const top = below + 44 > window.innerHeight ? Math.max(8, rect.top - 44) : below;
+                setSwearMenu({ top, left });
+              }}
+            >
+              #@$!& {swearCount}
+            </button>
+            {swearMenu ? (
+              <div
+                className="av-swear-menu"
+                role="menu"
+                aria-label="#@$!& tally actions"
+                style={{ top: swearMenu.top, left: swearMenu.left }}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={swearCount <= 0}
+                  onClick={() => {
+                    setSwearCount((count) => Math.max(0, count - 1));
+                    setSwearMenu(null);
+                  }}
+                >
+                  −1
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    if (window.confirm("Reset the #@$!& tally to 0?")) {
+                      setSwearCount(0);
+                      setSwearMenu(null);
+                    }
+                  }}
+                >
+                  Reset
+                </button>
+              </div>
+            ) : null}
+          </div>
           <button
             type="button"
             className="av-voice-btn"
@@ -2451,6 +2545,7 @@ export default function App() {
           >
             {voiceOn ? "● Voice: On" : "Voice: Off"}
           </button>
+          </div>
           <Button
             label={
               lastEntry
@@ -3308,7 +3403,7 @@ export default function App() {
               <Button
                 label="Apply"
                 variant="primary"
-                disabled={!recordingReview.calls.some((call) => call.checked)}
+                disabled={!recordingReview.calls.some((call) => call.checked) && recordingReview.swears <= 0}
                 onClick={applyRecording}
               />
               <Button label="Cancel" variant="quiet" onClick={() => setRecordingReview(null)} />

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { countSwears } from "../src/swears";
 import {
   DEFAULT_PLAYERS,
   PLAYER_COLORS,
@@ -426,5 +427,22 @@ assert.deepEqual(
   heard("Mikaela serve receive three. Number four kill. Bailey block plus one. Khloe ace."),
   ["p1:sr3", "p4:kills", "p4:blocks", "p3:aces"]
 );
+
+assert.equal(countSwears("Bailey kill damn"), 1);
+assert.deepEqual(heard("Bailey kill damn"), ["p4:kills"]);
+assert.equal(countSwears("f*** that"), 1);
+assert.equal(countSwears("s***"), 1);
+assert.equal(countSwears("f**k"), 1);
+assert.equal(countSwears("what the hell"), 1);
+assert.equal(countSwears("damn that shit"), 2);
+assert.equal(countSwears("damned"), 1);
+assert.equal(countSwears("fucking"), 1);
+assert.equal(countSwears("Bailey assist class"), 0);
+assert.deepEqual(heard("Bailey assist class"), ["p4:assists"]);
+assert.equal(countSwears("Dickens Hancock class assist hello"), 0);
+assert.equal(countSwears("assisting"), 0);
+assert.equal(countSwears("assessment"), 0);
+assert.deepEqual(heard("what the hell"), []);
+assert.deepEqual(heard("f*** that"), []);
 
 console.log("logic checks passed");
