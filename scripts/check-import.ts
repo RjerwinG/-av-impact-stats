@@ -27,6 +27,7 @@ assert.equal(mikaela.inPlay, 3);
 assert.equal(mikaela.assists, 2);
 assert.equal(mikaela.digs, 3);
 assert.equal(mikaela.blocks, 2);
+assert.equal(mikaela.blockAssists, 0);
 assert.equal(mikaela.blockErrors, 1);
 assert.equal(mikaela.sr3, 2);
 assert.equal(mikaela.sr2, 1);
@@ -82,6 +83,16 @@ const fromJson = parseStatImport(jsonSheet, roster, "set3");
 assert.equal(fromJson.bySet.set3?.p3?.kills, 2);
 assert.equal(fromJson.bySet.set3?.p3?.inPlay, 0);
 assert.equal(fromJson.bySet.set3?.p3?.digs, 1);
+
+const withBa = `#,Player,K,E,TA,Hit %,Ast,Dig,BLK,BA,BE,BLK Tot,BLK +/-
+4,Bailey Lewis,0,0,0,-,1,0,2,3,1,3.5,+2.5
+`;
+const baPlan = parseStatImport(withBa, roster, "set1");
+assert.equal(baPlan.bySet.set1?.p4?.blocks, 2);
+assert.equal(baPlan.bySet.set1?.p4?.blockAssists, 3);
+assert.equal(baPlan.bySet.set1?.p4?.blockErrors, 1);
+assert.equal(baPlan.bySet.set1?.p4?.assists, 1);
+assert.equal(baPlan.totals.blockAssists, 3);
 
 assert.equal(setIdFromLabel("Set 4"), "set4");
 assert.equal(setIdFromLabel("S-5"), "set5");

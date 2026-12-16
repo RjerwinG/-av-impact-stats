@@ -319,7 +319,7 @@ h1::before {
 }
 
 .av-blk-menu {
-  width: min(240px, calc(100vw - 16px));
+  width: min(280px, calc(100vw - 16px));
 }
 
 .av-sr-option {

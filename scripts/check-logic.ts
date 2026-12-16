@@ -5,6 +5,7 @@ import {
   SET_COLORS,
   STORAGE_KEY,
   formatBlockDelta,
+  formatBlockTotal,
   formatHitPct,
   formatPassRating,
   formatServePct,
@@ -133,6 +134,13 @@ assert.equal(formatBlockDelta(sanitizeLine({ blocks: 2, blockErrors: 1 })), "+1"
 assert.equal(formatBlockDelta(sanitizeLine({ blocks: 1, blockErrors: 1 })), "0");
 assert.equal(formatBlockDelta(sanitizeLine({ blocks: 1, blockErrors: 2 })), "\u22121");
 assert.equal(formatBlockDelta(sanitizeLine({})), "0");
+assert.equal(keptBlocks.blockAssists, 0);
+assert.equal(formatBlockTotal(sanitizeLine({ blocks: 1, blockAssists: 1 })), "1.5");
+assert.equal(formatBlockTotal(sanitizeLine({ blocks: 2, blockAssists: 2 })), "3");
+assert.equal(formatBlockDelta(sanitizeLine({ blocks: 1, blockAssists: 1 })), "+1.5");
+assert.equal(formatBlockDelta(sanitizeLine({ blocks: 1, blockAssists: 1, blockErrors: 1 })), "+0.5");
+assert.equal(formatBlockDelta(sanitizeLine({ blockAssists: 1, blockErrors: 1 })), "\u22120.5");
+assert.equal(formatBlockDelta(sanitizeLine({ blocks: 0, blockAssists: 0, blockErrors: 0 })), "0");
 assert.equal(sanitizeLine({ sr: "4", kills: -1 }).sr, 0);
 assert.equal(sanitizeLine(null).sr3, 0);
 assert.equal(
@@ -323,6 +331,40 @@ assert.deepEqual(heard("Rae dig"), ["p1:digs"]);
 assert.deepEqual(heard("terror ace"), []);
 assert.deepEqual(heard("Mikaela error"), []);
 assert.deepEqual(heard("Bailey block plus one"), ["p4:blocks"]);
+
+const blockAssistPhrases = [
+  "Bailey block assist",
+  "4 block assist",
+  "block assist Bailey",
+  "Bailey block assists",
+  "4 block assists",
+  "block assists Bailey",
+  "Bailey blocked assist",
+  "4 blocked assist",
+  "blocked assist Bailey",
+  "Bailey block a sis",
+  "4 block a sis",
+  "block a sis Bailey",
+  "Bailey assist block",
+  "Bailey half block",
+  "Bailey block half",
+  "Bailey block point five",
+];
+for (const phrase of blockAssistPhrases) {
+  assert.deepEqual(heard(phrase), ["p4:blockAssists"], phrase);
+}
+assert.deepEqual(heard("Bailey assist"), ["p4:assists"]);
+assert.deepEqual(heard("block"), []);
+assert.deepEqual(heard("block assist"), []);
+assert.deepEqual(heard("block assists"), []);
+assert.deepEqual(heard("blocked assist"), []);
+assert.deepEqual(heard("block a sis"), []);
+assert.equal(voiceNeedNumber("block"), null);
+assert.equal(voiceNeedNumber("block assist"), null);
+assert.equal(voiceNeedNumber("block assists"), null);
+assert.equal(voiceNeedNumber("blocked assist"), null);
+assert.equal(voiceNeedNumber("block a sis"), null);
+assert.equal(voiceNeedNumber("Bailey block assist"), null);
 
 const reserved = new Set<string>([
   "serve",

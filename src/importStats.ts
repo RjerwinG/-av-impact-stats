@@ -13,6 +13,7 @@ export interface ImportedLine {
   assists: number;
   digs: number;
   blocks: number;
+  blockAssists: number;
   blockErrors: number;
   sr: number;
   sr3: number;
@@ -34,7 +35,7 @@ export interface ImportPlan {
   sets: ImportSetId[];
   matched: { setId: ImportSetId; playerId: string; number: string; name: string }[];
   issues: ImportIssue[];
-  totals: { kills: number; errors: number; blocks: number; blockErrors: number; aces: number };
+  totals: { kills: number; errors: number; blocks: number; blockAssists: number; blockErrors: number; aces: number };
 }
 
 const EMPTY: ImportedLine = {
@@ -44,6 +45,7 @@ const EMPTY: ImportedLine = {
   assists: 0,
   digs: 0,
   blocks: 0,
+  blockAssists: 0,
   blockErrors: 0,
   sr: 0,
   sr3: 0,
@@ -62,6 +64,7 @@ const COUNT_FIELDS = [
   "assists",
   "digs",
   "blocks",
+  "blockAssists",
   "blockErrors",
   "sr",
   "sr3",
@@ -85,6 +88,7 @@ const HEADER_FIELDS: { field: CountField | "number" | "name" | "ta"; names: stri
   { field: "assists", names: ["ast", "assists", "assist"] },
   { field: "digs", names: ["dig", "digs"] },
   { field: "blocks", names: ["blk", "blocks", "block"] },
+  { field: "blockAssists", names: ["ba", "block assists", "block assist"] },
   { field: "blockErrors", names: ["be", "block errors", "block error"] },
   { field: "sr3", names: ["sr3"] },
   { field: "sr2", names: ["sr2"] },
@@ -290,7 +294,7 @@ function emptyPlan(issues: ImportIssue[]): ImportPlan {
     sets: [],
     matched: [],
     issues,
-    totals: { kills: 0, errors: 0, blocks: 0, blockErrors: 0, aces: 0 },
+    totals: { kills: 0, errors: 0, blocks: 0, blockAssists: 0, blockErrors: 0, aces: 0 },
   };
 }
 
@@ -393,12 +397,13 @@ function parseGroups(
     issues.push({ row: 1, message: "No stat rows found." });
   }
   const sets = (Object.keys(bySet) as ImportSetId[]).sort();
-  const totals = { kills: 0, errors: 0, blocks: 0, blockErrors: 0, aces: 0 };
+  const totals = { kills: 0, errors: 0, blocks: 0, blockAssists: 0, blockErrors: 0, aces: 0 };
   for (const setId of sets) {
     for (const line of Object.values(bySet[setId] ?? {})) {
       totals.kills += line.kills;
       totals.errors += line.errors;
       totals.blocks += line.blocks;
+      totals.blockAssists += line.blockAssists;
       totals.blockErrors += line.blockErrors;
       totals.aces += line.aces;
     }

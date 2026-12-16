@@ -38,6 +38,7 @@ type StatKey =
   | "assists"
   | "digs"
   | "blocks"
+  | "blockAssists"
   | "blockErrors"
   | "sr"
   | "sr3"
@@ -64,6 +65,7 @@ interface StatLine {
   assists: number;
   digs: number;
   blocks: number;
+  blockAssists: number;
   blockErrors: number;
   /** Unrated receives saved before pass ratings. Kept, but not scored. */
   sr: number;
@@ -113,6 +115,7 @@ const STAT_LABELS: Record<StatKey, string> = {
   assists: "Assist",
   digs: "Dig",
   blocks: "Block",
+  blockAssists: "BA",
   blockErrors: "BE",
   sr: "SR",
   sr3: "SR3",
@@ -131,6 +134,7 @@ const EMPTY_LINE: StatLine = {
   assists: 0,
   digs: 0,
   blocks: 0,
+  blockAssists: 0,
   blockErrors: 0,
   sr: 0,
   sr3: 0,
@@ -204,6 +208,7 @@ function sumLines(lines: StatLine[]): StatLine {
       assists: acc.assists + cur.assists,
       digs: acc.digs + cur.digs,
       blocks: acc.blocks + cur.blocks,
+      blockAssists: acc.blockAssists + cur.blockAssists,
       blockErrors: acc.blockErrors + cur.blockErrors,
       sr: acc.sr + cur.sr,
       sr3: acc.sr3 + cur.sr3,
@@ -245,15 +250,30 @@ function formatPassRating(line: StatLine): string {
   return (receivePoints(line) / attempts).toFixed(2);
 }
 
+function blockPoints(line: StatLine): number {
+  return line.blocks + line.blockAssists / 2;
+}
+
 function blockDelta(line: StatLine): number {
-  return line.blocks - line.blockErrors;
+  return blockPoints(line) - line.blockErrors;
+}
+
+function formatHalf(value: number): string {
+  const halves = Math.round(Math.abs(value) * 2);
+  const whole = Math.floor(halves / 2);
+  if (halves % 2 === 0) return String(whole);
+  return `${whole}.5`;
+}
+
+function formatBlockTotal(line: StatLine): string {
+  return formatHalf(blockPoints(line));
 }
 
 function formatBlockDelta(line: StatLine): string {
   const delta = blockDelta(line);
-  if (delta > 0) return `+${delta}`;
-  if (delta < 0) return `\u2212${Math.abs(delta)}`;
-  return "0";
+  if (delta === 0) return "0";
+  const text = formatHalf(delta);
+  return delta > 0 ? `+${text}` : `\u2212${text}`;
 }
 
 function formatServePct(aces: number, serveInPlay: number, serveErrors: number): string {
@@ -354,6 +374,7 @@ const VOICE_LABELS: Record<StatKey, string> = {
   assists: "Assist",
   digs: "Dig",
   blocks: "Block +1",
+  blockAssists: "Block Assist",
   blockErrors: "Block −1",
   sr: "Receive",
   sr3: "Receive 3",
@@ -437,6 +458,34 @@ const VOICE_STAT_PHRASES: { words: string[]; key: StatKey }[] = (
     ["block plus 1", "blocks"],
     ["blocks plus 1", "blocks"],
     ["blk plus 1", "blocks"],
+    ["block point 5", "blockAssists"],
+    ["blocks point 5", "blockAssists"],
+    ["blk point 5", "blockAssists"],
+    ["block 0 5", "blockAssists"],
+    ["blocks 0 5", "blockAssists"],
+    ["blk 0 5", "blockAssists"],
+    ["block assist", "blockAssists"],
+    ["blocks assist", "blockAssists"],
+    ["blk assist", "blockAssists"],
+    ["block assists", "blockAssists"],
+    ["blocks assists", "blockAssists"],
+    ["blk assists", "blockAssists"],
+    ["blocked assist", "blockAssists"],
+    ["blocked assists", "blockAssists"],
+    ["block a sis", "blockAssists"],
+    ["blocks a sis", "blockAssists"],
+    ["blk a sis", "blockAssists"],
+    ["blocked a sis", "blockAssists"],
+    ["block a assist", "blockAssists"],
+    ["assist block", "blockAssists"],
+    ["assist blocks", "blockAssists"],
+    ["assist blk", "blockAssists"],
+    ["half block", "blockAssists"],
+    ["half blocks", "blockAssists"],
+    ["half blk", "blockAssists"],
+    ["block half", "blockAssists"],
+    ["blocks half", "blockAssists"],
+    ["blk half", "blockAssists"],
     ["block error", "blockErrors"],
     ["blocks error", "blockErrors"],
     ["blk error", "blockErrors"],
@@ -636,7 +685,10 @@ function voiceNeedNumber(text: string): "receive" | "block" | null {
     if (words[i] === "block" || words[i] === "blk" || words[i] === "blocks") {
       const next = words[i + 1];
       const after = words[i + 2];
-      if (!next || next === "error" || next === "1") continue;
+      if (!next || next === "error" || next === "1" || next === "assist" || next === "assists" || next === "half") continue;
+      if (next === "a" && (after === "sis" || after === "assist")) continue;
+      if (next === "point" && after === "5") continue;
+      if (next === "0" && after === "5") continue;
       if ((next === "plus" || next === "minus" || next === "negative") && (!after || after === "1")) continue;
       return "block";
     }
@@ -1351,7 +1403,7 @@ export default function App() {
 
   const csvText = useMemo<string>(() => {
     const header =
-      "Player,#,Status,Kills,Attack Errors,In-Play,Total Attempts,Hit %,Assists,Digs,BLK,BE,BLK +/-,SR3,SR2,SR1,SRE,Rec Att,Pass Rtg,Serve In-Play,Aces,Serve Errors,Serve %";
+      "Player,#,Status,Kills,Attack Errors,In-Play,Total Attempts,Hit %,Assists,Digs,BLK,BA,BE,BLK Tot,BLK +/-,SR3,SR2,SR1,SRE,Rec Att,Pass Rtg,Serve In-Play,Aces,Serve Errors,Serve %";
     const lines = players.map((p: Player) => {
       const line = getPlayerLineForView(p.id, "match");
       const ta = totalAttempts(line);
@@ -1360,7 +1412,7 @@ export default function App() {
       const servePct = formatServePct(line.aces, line.serveInPlay, line.serveErrors);
       const safeName = p.name.includes(",") ? `"${p.name}"` : p.name;
       const status = p.onCourt ? "On Court" : "Bench";
-      return `${safeName},${p.number},${status},${line.kills},${line.errors},${line.inPlay},${ta},${pct},${line.assists},${line.digs},${line.blocks},${line.blockErrors},${formatBlockDelta(line)},${line.sr3},${line.sr2},${line.sr1},${line.sre},${receiveAttempts(line)},${passRating},${line.serveInPlay},${line.aces},${line.serveErrors},${servePct}`;
+      return `${safeName},${p.number},${status},${line.kills},${line.errors},${line.inPlay},${ta},${pct},${line.assists},${line.digs},${line.blocks},${line.blockAssists},${line.blockErrors},${formatBlockTotal(line)},${formatBlockDelta(line)},${line.sr3},${line.sr2},${line.sr1},${line.sre},${receiveAttempts(line)},${passRating},${line.serveInPlay},${line.aces},${line.serveErrors},${servePct}`;
     });
     const matchTotals = sumLines(
       players.map((p: Player) => getPlayerLineForView(p.id, "match"))
@@ -1378,7 +1430,7 @@ export default function App() {
       matchTotals.serveErrors
     );
     lines.push(
-      `TEAM TOTAL,,,${matchTotals.kills},${matchTotals.errors},${matchTotals.inPlay},${totalTa},${totalPct},${matchTotals.assists},${matchTotals.digs},${matchTotals.blocks},${matchTotals.blockErrors},${formatBlockDelta(matchTotals)},${matchTotals.sr3},${matchTotals.sr2},${matchTotals.sr1},${matchTotals.sre},${receiveAttempts(matchTotals)},${totalPassRating},${matchTotals.serveInPlay},${matchTotals.aces},${matchTotals.serveErrors},${totalServePct}`
+      `TEAM TOTAL,,,${matchTotals.kills},${matchTotals.errors},${matchTotals.inPlay},${totalTa},${totalPct},${matchTotals.assists},${matchTotals.digs},${matchTotals.blocks},${matchTotals.blockAssists},${matchTotals.blockErrors},${formatBlockTotal(matchTotals)},${formatBlockDelta(matchTotals)},${matchTotals.sr3},${matchTotals.sr2},${matchTotals.sr1},${matchTotals.sre},${receiveAttempts(matchTotals)},${totalPassRating},${matchTotals.serveInPlay},${matchTotals.aces},${matchTotals.serveErrors},${totalServePct}`
     );
     return `# ${matchLabel}\n${header}\n${lines.join("\n")}`;
   }, [players, stats, matchLabel]);
@@ -1415,7 +1467,7 @@ export default function App() {
         sets: [],
         matched: [],
         issues: [{ row: 1, message: "Couldn't read that file." }],
-        totals: { kills: 0, errors: 0, blocks: 0, blockErrors: 0, aces: 0 },
+        totals: { kills: 0, errors: 0, blocks: 0, blockAssists: 0, blockErrors: 0, aces: 0 },
       });
     };
     reader.readAsText(file);
@@ -1704,6 +1756,7 @@ export default function App() {
       totals.assists > 0 ||
       totals.digs > 0 ||
       totals.blocks > 0 ||
+      totals.blockAssists > 0 ||
       totals.blockErrors > 0 ||
       totals.sr > 0 ||
       totals.sr3 > 0 ||
@@ -1735,7 +1788,9 @@ export default function App() {
       String(line.assists),
       String(line.digs),
       String(line.blocks),
+      String(line.blockAssists),
       String(line.blockErrors),
+      formatBlockTotal(line),
       formatBlockDelta(line),
       String(line.sr3),
       String(line.sr2),
@@ -1765,7 +1820,9 @@ export default function App() {
     String(viewTotals.assists),
     String(viewTotals.digs),
     String(viewTotals.blocks),
+    String(viewTotals.blockAssists),
     String(viewTotals.blockErrors),
+    formatBlockTotal(viewTotals),
     formatBlockDelta(viewTotals),
     String(viewTotals.sr3),
     String(viewTotals.sr2),
@@ -1820,7 +1877,7 @@ export default function App() {
       kind === "serveInPlay"
     ) {
       background = theme.fill.accentSubtle;
-    } else if (kind === "blocks") {
+    } else if (kind === "blocks" || kind === "blockAssists") {
       background = theme.fill.warningSubtle;
     }
     return {
@@ -1969,7 +2026,9 @@ export default function App() {
               <th style={cellStyle}>Ast</th>
               <th style={cellStyle}>Dig</th>
               <th style={cellStyle}>BLK</th>
+              <th style={cellStyle}>BA</th>
               <th style={cellStyle}>BE</th>
+              <th style={cellStyle}>Tot</th>
               <th style={cellStyle}>+/-</th>
               <th style={cellStyle}>SR3</th>
               <th style={cellStyle}>SR2</th>
@@ -2008,7 +2067,9 @@ export default function App() {
                   <td style={cellStyle}>{line.assists}</td>
                   <td style={cellStyle}>{line.digs}</td>
                   <td style={cellStyle}>{line.blocks}</td>
+                  <td style={cellStyle}>{line.blockAssists}</td>
                   <td style={cellStyle}>{line.blockErrors}</td>
+                  <td style={cellStyle}>{formatBlockTotal(line)}</td>
                   <td style={cellStyle}>{formatBlockDelta(line)}</td>
                   <td style={cellStyle}>{line.sr3}</td>
                   <td style={cellStyle}>{line.sr2}</td>
@@ -2038,7 +2099,9 @@ export default function App() {
               <td style={cellStyle}>{totals.assists}</td>
               <td style={cellStyle}>{totals.digs}</td>
               <td style={cellStyle}>{totals.blocks}</td>
+              <td style={cellStyle}>{totals.blockAssists}</td>
               <td style={cellStyle}>{totals.blockErrors}</td>
+              <td style={cellStyle}>{formatBlockTotal(totals)}</td>
               <td style={cellStyle}>{formatBlockDelta(totals)}</td>
               <td style={cellStyle}>{totals.sr3}</td>
               <td style={cellStyle}>{totals.sr2}</td>
@@ -2298,7 +2361,7 @@ export default function App() {
             {
               value: `${viewTotals.digs} / ${formatBlockDelta(viewTotals)}`,
               label: "Digs / Blocks",
-              detail: `${viewTotals.blocks} BLK · ${viewTotals.blockErrors} BE`,
+              detail: `${formatBlockTotal(viewTotals)} tot · ${viewTotals.blocks} BLK · ${viewTotals.blockAssists} BA · ${viewTotals.blockErrors} BE`,
             },
             {
               value: viewPassRating,
@@ -2570,7 +2633,7 @@ export default function App() {
                       aria-haspopup="menu"
                       aria-expanded={statMenu?.kind === "blk" && statMenu.playerId === player.id}
                       aria-label={`Block for ${player.name}`}
-                      onClick={(event) => toggleStatMenu("blk", player.id, event.currentTarget, 108)}
+                      onClick={(event) => toggleStatMenu("blk", player.id, event.currentTarget, 168)}
                       style={tapButtonStyle("blocks")}
                     >
                       <span
@@ -2589,7 +2652,7 @@ export default function App() {
                           color: theme.text.secondary,
                         }}
                       >
-                        {line.blocks}/{line.blockErrors}
+                        {line.blocks}/{line.blockAssists}/{line.blockErrors}
                       </span>
                     </button>
                   </div>
@@ -2722,7 +2785,7 @@ export default function App() {
                       fontFamily: theme.font.mono,
                     }}
                   >
-                    K:{line.kills} E:{line.errors} TA:{ta} ({pct}) · Ast:{line.assists} · D:{line.digs} B:{formatBlockDelta(line)} ({line.blocks}/{line.blockErrors}) · Pass:{formatPassRating(line)} ({receiveAttempts(line)}){line.sr > 0 ? ` · unrated ${line.sr}` : ""} · In:{line.serveInPlay} Ace:{line.aces} SE:{line.serveErrors}
+                    K:{line.kills} E:{line.errors} TA:{ta} ({pct}) · Ast:{line.assists} · D:{line.digs} B:{formatBlockDelta(line)} ({line.blocks}/{line.blockAssists}/{line.blockErrors}) · Pass:{formatPassRating(line)} ({receiveAttempts(line)}){line.sr > 0 ? ` · unrated ${line.sr}` : ""} · In:{line.serveInPlay} Ace:{line.aces} SE:{line.serveErrors}
                   </div>
                 </div>
               </div>
@@ -2803,7 +2866,9 @@ export default function App() {
               "Ast",
               "Dig",
               "BLK",
+              "BA",
               "BE",
+              "BLK Tot",
               "BLK +/-",
               "SR3",
               "SR2",
@@ -2819,6 +2884,8 @@ export default function App() {
             align={[
               "start",
               "start",
+              "end",
+              "end",
               "end",
               "end",
               "end",
@@ -2896,9 +2963,9 @@ export default function App() {
             },
             {
               lead: "Blk",
-              title: "Stuff block or block error",
+              title: "Stuff block, block assist, or block error",
               detail:
-                "Tap Blk, then +1 Block for a stuff that scores, or −1 Block Error for a block into the net or out of bounds. BLK +/- = blocks minus block errors.",
+                "Tap Blk, then +1 Block for a stuff that scores, +0.5 Block Assist when two players block the same ball, or −1 Block Error for a block into the net or out of bounds. Total blocks = BLK + 0.5×BA. BLK +/- = total blocks minus block errors.",
             },
             {
               lead: "SR / SRE",
@@ -3090,7 +3157,7 @@ export default function App() {
             {importPlan.matched.length > 0 ? (
               <p>
                 Totals in the file: {importPlan.totals.kills} kills, {importPlan.totals.errors} attack errors,{" "}
-                {importPlan.totals.blocks} blocks, {importPlan.totals.blockErrors} block errors,{" "}
+                {importPlan.totals.blocks} blocks, {importPlan.totals.blockAssists} block assists, {importPlan.totals.blockErrors} block errors,{" "}
                 {importPlan.totals.aces} aces. Derived columns are recalculated.
               </p>
             ) : null}
@@ -3258,6 +3325,7 @@ export default function App() {
               statMenu.kind === "blk"
                 ? [
                     { key: "blocks", label: "+1 Block" },
+                    { key: "blockAssists", label: "+0.5 Block Assist" },
                     { key: "blockErrors", label: "−1 Block Error" },
                   ]
                 : [
@@ -3313,6 +3381,7 @@ export {
   voiceNeedNumber,
   voiceHeardLine,
   formatBlockDelta,
+  formatBlockTotal,
   sanitizeLine,
   sanitizeHistory,
   formatHitPct,
