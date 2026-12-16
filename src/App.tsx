@@ -187,6 +187,21 @@ const DEFAULT_PLAYERS: Player[] = [
   { id: "p77", number: "77", name: "Natalia Serrano", onCourt: false },
 ];
 
+function resetSheet(
+  stats: StatsBySet,
+  history: HistoryEntry[],
+  view: SetView
+): { stats: StatsBySet; history: HistoryEntry[]; swearCount: 0 } {
+  if (view === "match") {
+    return { stats: createEmptyStats(), history: [], swearCount: 0 };
+  }
+  return {
+    stats: { ...stats, [view]: {} },
+    history: history.filter((entry) => entry.setId !== view),
+    swearCount: 0,
+  };
+}
+
 function createEmptyStats(): StatsBySet {
   return {
     set1: {},
@@ -1325,21 +1340,37 @@ export default function App() {
     setHistory((prev: HistoryEntry[]) => prev.slice(0, -1));
   };
 
-  const resetCurrentSet = () => {
-    if (isMatchView) {
-      setStats(createEmptyStats());
-      setHistory([]);
-      setSwearCount(0);
-      return;
+  const persistGame = (next: {
+    stats: StatsBySet;
+    history: HistoryEntry[];
+    swearCount: number;
+    matchLabel?: string;
+    activeView?: SetView;
+    players?: Player[];
+  }) => {
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          matchLabel: next.matchLabel ?? matchLabel,
+          activeView: next.activeView ?? activeView,
+          players: next.players ?? players,
+          stats: next.stats,
+          history: next.history,
+          swearCount: next.swearCount,
+        })
+      );
+    } catch {
+      // the in-memory sheet is already updated
     }
-    const targetSet = activeView;
-    setStats((prev: StatsBySet) => ({
-      ...prev,
-      [targetSet]: {},
-    }));
-    setHistory((prev: HistoryEntry[]) =>
-      prev.filter((entry: HistoryEntry) => entry.setId !== targetSet)
-    );
+  };
+
+  const resetCurrentSet = () => {
+    const next = resetSheet(stats, history, activeView);
+    setStats(next.stats);
+    setHistory(next.history);
+    setSwearCount(next.swearCount);
+    persistGame(next);
   };
 
   const performSwap = (outId: string, inId: string) => {
@@ -1513,25 +1544,26 @@ export default function App() {
     if (!importPlan || importPlan.matched.length === 0) return;
     saveImportBackup();
     const incoming = importPlan.bySet;
-    setStats((prev: StatsBySet) => {
-      const next: StatsBySet = { ...prev };
-      for (const setId of importPlan.sets) {
-        const rows = incoming[setId];
-        if (!rows) continue;
-        const setMap = { ...next[setId] };
-        for (const [playerId, line] of Object.entries(rows)) {
-          setMap[playerId] = { ...EMPTY_LINE, ...(line as ImportedLine) };
-        }
-        next[setId] = setMap;
+    const replacesStats = importPlan.sets.some((setId: ImportSetId) => hasSetStats(setId));
+    const nextStats: StatsBySet = { ...stats };
+    for (const setId of importPlan.sets) {
+      const rows = incoming[setId];
+      if (!rows) continue;
+      const setMap = { ...nextStats[setId] };
+      for (const [playerId, line] of Object.entries(rows)) {
+        setMap[playerId] = { ...EMPTY_LINE, ...(line as ImportedLine) };
       }
-      return next;
+      nextStats[setId] = setMap;
+    }
+    const nextHistory = history.filter((entry: HistoryEntry) => {
+      const rows = incoming[entry.setId];
+      return !rows || rows[entry.playerId] == null;
     });
-    setHistory((prev: HistoryEntry[]) =>
-      prev.filter((entry: HistoryEntry) => {
-        const rows = incoming[entry.setId];
-        return !rows || rows[entry.playerId] == null;
-      })
-    );
+    const nextTally = replacesStats ? 0 : swearCount;
+    setStats(nextStats);
+    setHistory(nextHistory);
+    setSwearCount(nextTally);
+    persistGame({ stats: nextStats, history: nextHistory, swearCount: nextTally });
     if (importPlan.sets.length === 1) setActiveView(importPlan.sets[0]);
     setImportPlan(null);
   };
@@ -1544,19 +1576,34 @@ export default function App() {
       if (typeof saved.matchLabel === "string") setMatchLabel(saved.matchLabel);
       if (typeof saved.activeView === "string") setActiveView(saved.activeView as SetView);
       if (Array.isArray(saved.players)) setPlayers(saved.players as Player[]);
+      let restoredStats = stats;
       if (saved.stats && typeof saved.stats === "object") {
-        const base = createEmptyStats();
+        restoredStats = createEmptyStats();
         const rec = saved.stats as Record<string, Record<string, unknown>>;
         for (const sid of SET_IDS) {
           const setMap = rec[sid] && typeof rec[sid] === "object" ? rec[sid] : {};
-          for (const pid of Object.keys(setMap)) base[sid][pid] = sanitizeLine(setMap[pid]);
+          for (const pid of Object.keys(setMap)) restoredStats[sid][pid] = sanitizeLine(setMap[pid]);
         }
-        setStats(base);
+        setStats(restoredStats);
       }
-      setHistory(sanitizeHistory(saved.history));
-      if (typeof saved.swearCount === "number" && Number.isFinite(saved.swearCount) && saved.swearCount >= 0) {
-        setSwearCount(Math.floor(saved.swearCount));
-      }
+      const restoredHistory = sanitizeHistory(saved.history);
+      const restoredTally =
+        typeof saved.swearCount === "number" && Number.isFinite(saved.swearCount) && saved.swearCount >= 0
+          ? Math.floor(saved.swearCount)
+          : swearCount;
+      const restoredLabel = typeof saved.matchLabel === "string" ? saved.matchLabel : matchLabel;
+      const restoredView = typeof saved.activeView === "string" ? (saved.activeView as SetView) : activeView;
+      const restoredPlayers = Array.isArray(saved.players) ? (saved.players as Player[]) : players;
+      setHistory(restoredHistory);
+      setSwearCount(restoredTally);
+      persistGame({
+        stats: restoredStats,
+        history: restoredHistory,
+        swearCount: restoredTally,
+        matchLabel: restoredLabel,
+        activeView: restoredView,
+        players: restoredPlayers,
+      });
       window.localStorage.removeItem(IMPORT_BACKUP_KEY);
       setHasImportBackup(false);
     } catch {
@@ -3471,6 +3518,7 @@ export {
   ERROR_ALIAS_PHRASES,
   VOICE_NICKNAMES,
   parseVoice,
+  resetSheet,
   applyCallsToStats,
   voiceReceivePrompt,
   voiceNeedNumber,

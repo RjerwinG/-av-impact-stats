@@ -15,6 +15,7 @@ import {
   VOICE_NICKNAMES,
   applyCallsToStats,
   parseVoice,
+  resetSheet,
   receiveAttempts,
   receivePoints,
   sanitizeHistory,
@@ -430,6 +431,29 @@ assert.deepEqual(
 
 assert.equal(countSwears("Bailey kill damn"), 1);
 assert.deepEqual(heard("Bailey kill damn"), ["p4:kills"]);
+const sheet = {
+  set1: { p1: sanitizeLine({ kills: 2 }) },
+  set2: { p4: sanitizeLine({ assists: 1 }) },
+  set3: {},
+  set4: {},
+  set5: {},
+};
+const sheetHistory = [
+  { setId: "set1" as const, playerId: "p1", stat: "kills" as const, playerLabel: "Mikaela", swears: 2 },
+  { setId: "set2" as const, playerId: "p4", stat: "assists" as const, playerLabel: "Bailey" },
+];
+for (const view of ["set1", "set2", "set3", "set4", "set5", "match"] as const) {
+  assert.equal(resetSheet(sheet, sheetHistory, view).swearCount, 0, view);
+}
+const setReset = resetSheet(sheet, sheetHistory, "set1");
+assert.equal(setReset.stats.set1.p1, undefined);
+assert.equal(setReset.stats.set2.p4.assists, 1);
+assert.deepEqual(setReset.history.map((entry) => entry.setId), ["set2"]);
+const matchReset = resetSheet(sheet, sheetHistory, "match");
+assert.equal(matchReset.stats.set1.p1, undefined);
+assert.equal(matchReset.stats.set2.p4, undefined);
+assert.deepEqual(matchReset.history, []);
+
 assert.equal(countSwears("f*** that"), 1);
 assert.equal(countSwears("s***"), 1);
 assert.equal(countSwears("f**k"), 1);

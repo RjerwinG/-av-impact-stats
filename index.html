@@ -19,5 +19,24 @@
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      (function () {
+        var current = document.querySelector('script[type="module"]');
+        if (!current || !window.fetch) return;
+        var here = current.getAttribute("src") || "";
+        if (here.indexOf("assets/index-") === -1) return;
+        fetch("./index.html?av=" + Date.now(), { cache: "no-store" })
+          .then(function (res) { return res.text(); })
+          .then(function (html) {
+            var match = html.match(/src="([^"]*assets\/index-[^"]+\.js)"/);
+            if (!match || match[1] === here) return;
+            var key = "av-impact-reload";
+            if (sessionStorage.getItem(key) === match[1]) return;
+            sessionStorage.setItem(key, match[1]);
+            location.reload();
+          })
+          .catch(function () {});
+      })();
+    </script>
   </body>
 </html>
