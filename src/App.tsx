@@ -471,6 +471,42 @@ const VOICE_STAT_PHRASES: { words: string[]; key: StatKey }[] = (
       b.words.length - a.words.length
   );
 
+// Whole-word stand-ins for "error", longer phrases first.
+// "terror" is included: it is not a roster name, nickname, or category word.
+const ERROR_ALIAS_PHRASES: string[][] = [
+  ["air", "or"],
+  ["uh", "ror"],
+  ["airer"],
+  ["eror"],
+  ["errer"],
+  ["ehrer"],
+  ["arrow"],
+  ["errors"],
+  ["terror"],
+  ["era"],
+  ["err"],
+  ["air"],
+  ["er"],
+];
+
+function foldErrorAliases(words: string[]): string[] {
+  const out: string[] = [];
+  let i = 0;
+  while (i < words.length) {
+    const phrase = ERROR_ALIAS_PHRASES.find((alias) =>
+      alias.every((word, j) => words[i + j] === word)
+    );
+    if (phrase) {
+      out.push("error");
+      i += phrase.length;
+      continue;
+    }
+    out.push(words[i]);
+    i += 1;
+  }
+  return out;
+}
+
 function normalizeSpeech(raw: string): string[] {
   let t = raw
     .toLowerCase()
@@ -516,7 +552,7 @@ function applyRatingHomophones(words: string[]): string[] {
 }
 
 function voiceWords(text: string): string[] {
-  return applyRatingHomophones(normalizeSpeech(text));
+  return applyRatingHomophones(foldErrorAliases(normalizeSpeech(text)));
 }
 
 function levenshtein(a: string, b: string): number {
@@ -3269,6 +3305,8 @@ export {
   DEFAULT_PLAYERS,
   SET_COLORS,
   PLAYER_COLORS,
+  ERROR_ALIAS_PHRASES,
+  VOICE_NICKNAMES,
   parseVoice,
   applyCallsToStats,
   voiceReceivePrompt,

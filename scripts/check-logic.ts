@@ -9,6 +9,8 @@ import {
   formatPassRating,
   formatServePct,
   hitPctTone,
+  ERROR_ALIAS_PHRASES,
+  VOICE_NICKNAMES,
   applyCallsToStats,
   parseVoice,
   receiveAttempts,
@@ -272,6 +274,112 @@ assert.deepEqual(heard("Mikayla serve received three"), ["p1:sr3"]);
 assert.deepEqual(heard("Number four kill"), ["p4:kills"]);
 assert.deepEqual(heard("Bailey block plus one"), ["p4:blocks"]);
 assert.deepEqual(heard("Khloe ace"), ["p3:aces"]);
+
+const errorAliases = [
+  "err",
+  "er",
+  "air",
+  "air or",
+  "air-or",
+  "airer",
+  "eror",
+  "errer",
+  "arrow",
+  "era",
+  "ehrer",
+  "uh ror",
+  "uh-ror",
+  "error's",
+  "error\u2019s",
+  "errors",
+  "terror",
+];
+for (const word of errorAliases) {
+  assert.deepEqual(heard(`Bailey serve receive ${word}`), ["p4:sre"], word);
+  assert.equal(voiceNeedNumber(`Bailey serve receive ${word}`), null, word);
+  assert.deepEqual(heard(`21 block ${word}`), ["p21:blockErrors"], word);
+  assert.equal(voiceNeedNumber(`21 block ${word}`), null, word);
+  assert.deepEqual(heard(`Carine serve ${word}`), ["p10:serveErrors"], word);
+  assert.deepEqual(heard(`Samya attack ${word}`), ["p2:errors"], word);
+  assert.deepEqual(heard(`Khloe receive ${word}`), ["p3:sre"], word);
+  assert.deepEqual(heard(`Khloe reception ${word}`), ["p3:sre"], word);
+}
+assert.deepEqual(heard("error serve Bailey"), ["p4:serveErrors"]);
+assert.deepEqual(heard("air serve Bailey"), ["p4:serveErrors"]);
+assert.deepEqual(heard("uh-ror serve Carine"), ["p10:serveErrors"]);
+assert.deepEqual(heard("Madison blocks arrow"), ["p21:blockErrors"]);
+assert.deepEqual(heard("Madison blk er"), ["p21:blockErrors"]);
+assert.deepEqual(heard("Khloe received era"), ["p3:sre"]);
+assert.deepEqual(heard("Bailey serve received air-or"), ["p4:sre"]);
+assert.deepEqual(heard("Bailey serve receive 1"), ["p4:sr1"]);
+assert.equal(voiceNeedNumber("Bailey serve receive 1"), null);
+assert.deepEqual(heard("Bailey block"), ["p4:blocks"]);
+assert.equal(voiceNeedNumber("Bailey block"), null);
+assert.equal(voiceNeedNumber("Bailey block two"), "block");
+assert.equal(voiceNeedNumber("Brenna pass"), "receive");
+assert.deepEqual(heard("Brenna pass"), []);
+assert.deepEqual(heard("Serrano kill"), ["p77:kills"]);
+assert.deepEqual(heard("Rae dig"), ["p1:digs"]);
+assert.deepEqual(heard("terror ace"), []);
+assert.deepEqual(heard("Mikaela error"), []);
+assert.deepEqual(heard("Bailey block plus one"), ["p4:blocks"]);
+
+const reserved = new Set<string>([
+  "serve",
+  "receive",
+  "received",
+  "reception",
+  "pass",
+  "sr",
+  "block",
+  "blocks",
+  "blk",
+  "plus",
+  "minus",
+  "negative",
+  "kill",
+  "kills",
+  "attack",
+  "dig",
+  "digs",
+  "assist",
+  "assists",
+  "ace",
+  "aces",
+  "in",
+  "play",
+  "inplay",
+  "number",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "eight",
+  "ten",
+  "zero",
+  "won",
+  "to",
+  "too",
+  "for",
+  "s",
+  "r",
+  "e",
+]);
+for (const player of DEFAULT_PLAYERS) {
+  player.name
+    .toLowerCase()
+    .replace(/['\u2019`]/g, "")
+    .split(/[^a-z0-9]+/)
+    .forEach((token) => reserved.add(token));
+}
+for (const nicknames of Object.values(VOICE_NICKNAMES)) {
+  nicknames.forEach((token) => reserved.add(token));
+}
+for (const phrase of ERROR_ALIAS_PHRASES) {
+  for (const token of phrase) assert.equal(reserved.has(token), false, token);
+}
 assert.deepEqual(
   heard("Mikaela serve receive three. Number four kill. Bailey block plus one. Khloe ace."),
   ["p1:sr3", "p4:kills", "p4:blocks", "p3:aces"]
