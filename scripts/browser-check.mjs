@@ -55,7 +55,7 @@ try {
 
   const set1 = page.getByRole("button", { name: "S-1" });
   const set1Bg = await set1.evaluate((el) => getComputedStyle(el).backgroundColor);
-  assert(set1Bg === "rgb(37, 99, 235)", `S-1 color ${set1Bg}`);
+  assert(set1Bg === "rgb(227, 106, 18)", `S-1 color ${set1Bg}`);
 
   await page.screenshot({ path: `${outDir}/av-impact-phone-portrait.png`, fullPage: false });
 
@@ -130,7 +130,7 @@ try {
   assert((await onSet2.getByRole("button", { name: /^Kill / }).innerText()).includes("1"), "set 1 kill missing after set change");
 
   await onSet2.getByRole("button", { name: "Sub Out" }).click();
-  await page.getByRole("button", { name: "Swap In for #1" }).first().click();
+  await page.getByRole("dialog", { name: "Choose a sub" }).getByRole("button", { name: "Sub In" }).first().click();
   await page.reload({ waitUntil: "networkidle" });
   const board = page.locator(".av-board");
   assert((await board.getByText("Leila Parkhurst").count()) > 0, "sub did not bring Leila on court");

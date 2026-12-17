@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState, type CSSProperties, type ReactNode } from "react";
 import { useGrokTheme } from "./theme";
 
 export type TableCell = string | { text: string; tone?: "success" | "danger" };
@@ -9,17 +9,25 @@ export function Page({
   title,
   summary,
   width = "wide",
+  brand,
+  style,
   children,
 }: {
   title: string;
   summary: string;
   width?: string;
+  brand?: ReactNode;
+  style?: CSSProperties;
   children: ReactNode;
 }) {
   return (
-    <div className={`page page-${width}`}>
-      <h1>{title}</h1>
-      <p className="page-summary">{summary}</p>
+    <div className={`page page-${width}`} style={style}>
+      {brand ?? (
+        <>
+          <h1>{title}</h1>
+          <p className="page-summary">{summary}</p>
+        </>
+      )}
       {children}
     </div>
   );
