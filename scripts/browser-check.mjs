@@ -31,6 +31,17 @@ try {
   await page.reload({ waitUntil: "networkidle" });
 
   await page.getByRole("heading", { name: "Impact Stats", level: 1 }).waitFor();
+  const sport = page.getByRole("combobox", { name: "Sport" });
+  assert((await sport.inputValue()) === "volleyball", `default sport ${await sport.inputValue()}`);
+  assert((await page.getByRole("button", { name: "Volleyball", exact: true }).count()) === 0, "old volleyball button still shown");
+  assert((await page.getByRole("button", { name: "Basketball", exact: true }).count()) === 0, "old basketball button still shown");
+  const sportStyle = await sport.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { backgroundColor: style.backgroundColor, backgroundImage: style.backgroundImage, color: style.color };
+  });
+  assert(sportStyle.backgroundColor === "rgb(16, 36, 63)", `sport dropdown background ${sportStyle.backgroundColor}`);
+  assert(sportStyle.color === "rgb(255, 255, 255)", `sport dropdown color ${sportStyle.color}`);
+  assert(sportStyle.backgroundImage.includes("svg"), "sport dropdown chevron missing");
   const names = [
     "Mikaela Rae Garcia",
     "Sa\u2019mya Ritchie",
@@ -162,22 +173,59 @@ try {
   assert(apple.ok(), "apple touch icon missing");
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "Basketball", exact: true }).click();
-  await page.getByRole("heading", { name: "No players on the court yet" }).waitFor();
+  await sport.waitFor({ state: "visible" });
+  await sport.selectOption("basketball");
+  assert((await sport.inputValue()) === "basketball", "sport dropdown did not switch");
+  await page.getByRole("heading", { name: /On Court \(5 \/ 5\)/ }).waitFor();
+  assert((await page.getByRole("heading", { name: "No players on the court yet" }).count()) === 0, "empty court still shown");
   await page.waitForFunction(() => window.localStorage.getItem("impact-stats-basketball-v1"));
   const bbRaw = await page.evaluate(() => window.localStorage.getItem("impact-stats-basketball-v1"));
   const bbState = JSON.parse(bbRaw);
-  assert(Array.isArray(bbState.players) && bbState.players.length === 0, "basketball roster was not blank");
+  assert(Array.isArray(bbState.players) && bbState.players.length === 10, `basketball roster ${bbState.players?.length}`);
+  assert(bbState.players.filter((player) => player.onCourt).length === 5, "court did not start with 5 slots");
+  assert(bbState.players.filter((player) => !player.onCourt).length === 5, "bench did not start with 5 slots");
+  assert(
+    bbState.players.every((player) => !String(player.name).trim() && !String(player.number).trim() && !String(player.position).trim()),
+    "blank roster had player info"
+  );
   const volleyRaw = await page.evaluate(() => window.localStorage.getItem("av-impact-stats-v1"));
   assert(volleyRaw.includes("Mikaela Rae Garcia"), "volleyball roster changed");
+  assert((await page.locator(".bb-sheet").getByText("Mikaela Rae Garcia").count()) === 0, "volleyball name leaked into basketball");
 
+  const cards = page.locator(".bb-card");
+  const benchRows = page.locator(".bb-bench-row");
+  assert((await cards.count()) === 5, `court cards ${await cards.count()}`);
+  assert((await benchRows.count()) === 5, `bench rows ${await benchRows.count()}`);
   for (let i = 1; i <= 5; i += 1) {
-    const form = page.locator(".bb-add-form");
-    await form.getByLabel("Jersey #").fill(String(i + 10));
-    await form.getByLabel("Player name").fill(`Player ${i}`);
-    await form.getByLabel("Position").fill(i === 1 ? "G" : "");
-    await form.getByRole("button", { name: "Add to court" }).click();
+    assert((await cards.nth(i - 1).innerText()).includes(`#${i}`), `court slot #${i} missing`);
+    assert((await benchRows.nth(i - 1).innerText()).includes(`#${i + 5}`), `bench slot #${i + 5} missing`);
   }
+
+  await page.getByRole("button", { name: /Roster/ }).click();
+  const rosterNames = page.locator(".bb-roster-row").getByLabel("Player name");
+  const rosterNumbers = page.locator(".bb-roster-row").getByLabel("Jersey #");
+  assert((await rosterNames.count()) === 10, `roster name fields ${await rosterNames.count()}`);
+  assert((await rosterNames.first().inputValue()) === "", "starter name was prefilled");
+  assert((await rosterNumbers.first().inputValue()) === "", "starter jersey was prefilled");
+  await rosterNames.first().fill("Avery");
+  await cards.first().getByText("Avery", { exact: true }).waitFor();
+  await rosterNames.first().fill("");
+  await cards.first().getByText("#1", { exact: true }).waitFor();
+  assert(await page.getByRole("button", { name: "Add to court" }).isDisabled(), "add to court should wait for an open spot");
+  const form = page.locator(".bb-add-form");
+  await form.getByLabel("Jersey #").fill("99");
+  await form.getByRole("button", { name: "Add to bench" }).click();
+  assert((await benchRows.count()) === 6, `bench after add ${await benchRows.count()}`);
+  assert((await cards.count()) === 5, "adding a bench player changed the court");
+
+  await cards.first().getByRole("button", { name: "Sub Out" }).click();
+  await page.getByRole("dialog", { name: "Choose a sub" }).getByRole("button", { name: "Sub In" }).first().click();
+  assert((await cards.count()) === 5, "sub changed the court count");
+  assert((await benchRows.count()) === 6, "sub changed the bench count");
+  assert((await cards.first().innerText()).includes("#6"), "sub did not bring the first bench slot onto the court");
+  assert((await benchRows.first().innerText()).includes("#1"), "sub did not send the starter to the bench");
+
+  await page.screenshot({ path: `${outDir}/av-impact-basketball-portrait.png`, fullPage: false });
   await page.setViewportSize({ width: 844, height: 390 });
   await page.evaluate(() => window.scrollTo(0, 0));
   const bbRows = page.locator(".bb-sheet .av-board-row:not(.av-board-header)");
@@ -197,6 +245,7 @@ try {
       assert(box.y + box.height <= 396, `${label} row ${i} below the fold ${JSON.stringify(box)}`);
     }
   }
+  await page.screenshot({ path: `${outDir}/av-impact-basketball-landscape.png`, fullPage: false });
   await bbRows.nth(0).getByRole("button", { name: /^\+2 for/ }).click();
   const homeScore = page.locator(".bb-live-score strong").first();
   await homeScore.waitFor();

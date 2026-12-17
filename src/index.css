@@ -59,7 +59,7 @@ body {
   line-height: 1.4;
 }
 
-button, input { font: inherit; }
+button, input, select { font: inherit; }
 button { touch-action: manipulation; }
 
 :focus-visible {
@@ -110,10 +110,17 @@ h1::before {
   flex: 0 0 auto;
 }
 
+.app-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
 .app-tabs {
   display: flex;
   gap: 8px;
-  margin-top: 12px;
 }
 
 .app-tabs button {
@@ -668,6 +675,15 @@ h1::before {
 }
 
 @media (orientation: landscape) and (max-width: 1100px) {
+  .app-toolbar { margin-top: 4px; gap: 6px; }
+  .sport-switch { gap: 6px; }
+  .sport-switch select {
+    min-width: 124px;
+    min-height: 28px;
+    padding: 2px 28px 2px 10px;
+    font-size: 12px;
+    background-position: right 8px center;
+  }
   .page {
     width: 100%;
     padding: 2px 4px 6px;
@@ -686,28 +702,48 @@ h1::before {
 }
 
 .sport-switch {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  margin-top: 12px;
-  padding: 4px;
-  border-radius: 12px;
-  background: var(--club-secondary, #10243f);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
 }
 
-.sport-switch button {
-  min-height: 42px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
+.sport-switch-kicker {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.sport-switch select {
+  appearance: none;
+  -webkit-appearance: none;
+  min-width: 148px;
+  min-height: 36px;
+  padding: 4px 34px 4px 14px;
+  border-radius: 999px;
+  border: 2px solid var(--club-secondary, #10243f);
+  background-color: var(--club-secondary, #10243f);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.2 4.3 6 8.1l3.8-3.8' fill='none' stroke='%23ffffff' stroke-opacity='0.85' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 12px 12px;
   color: #fff;
+  color-scheme: light;
   font-weight: 800;
   cursor: pointer;
 }
 
-.sport-switch button[aria-pressed="true"] {
-  background: var(--club-primary, #e36a12);
-  color: #fff;
+.sport-switch select:hover,
+.sport-switch select:focus-visible {
+  border-color: var(--club-primary, #e36a12);
+}
+
+.sport-switch select option {
+  color: #14202b;
+  background: #fff;
+  font-weight: 700;
 }
 
 .bb-scoreboard {

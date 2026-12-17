@@ -15,6 +15,8 @@ import {
   formatPct,
   fgAttempts,
   fgMade,
+  loadState,
+  playerTag,
   points,
   resetView,
   sanitizeState,
@@ -29,8 +31,21 @@ import { buildStatPdf } from "../src/savePdf";
 
 assert.equal(DEFAULT_PLAYERS.length, 11);
 assert.equal(DEFAULT_PLAYERS[0].name, "Mikaela Rae Garcia");
-assert.deepEqual(DEFAULT_BB_PLAYERS, []);
-assert.equal(freshState().players.length, 0);
+assert.equal(DEFAULT_BB_PLAYERS.length, 10);
+assert.equal(DEFAULT_BB_PLAYERS.filter((player) => player.onCourt).length, 5);
+assert.equal(DEFAULT_BB_PLAYERS.filter((player) => !player.onCourt).length, 5);
+assert.ok(
+  DEFAULT_BB_PLAYERS.every((player) => player.name === "" && player.number === "" && player.position === ""),
+  "default basketball slots should stay blank"
+);
+assert.equal(playerTag(DEFAULT_BB_PLAYERS[0]), "#1");
+assert.equal(playerTag(DEFAULT_BB_PLAYERS[4]), "#5");
+assert.equal(playerTag(DEFAULT_BB_PLAYERS[5]), "#6");
+assert.equal(playerTag(DEFAULT_BB_PLAYERS[9]), "#10");
+assert.equal(playerTag({ ...DEFAULT_BB_PLAYERS[0], number: "4", name: "Avery" }), "#4 Avery");
+const fresh = freshState();
+assert.equal(fresh.players.length, 10);
+assert.notEqual(fresh.players[0], DEFAULT_BB_PLAYERS[0]);
 assert.equal(MAX_ON_COURT, 5);
 assert.deepEqual(PRIMARY_STATS.map((item) => item.label), ["+2", "2×", "+3", "3×", "REB", "AST"]);
 assert.deepEqual(SECONDARY_STATS.map((item) => item.label), ["FT+", "FT×", "STL", "BLK", "TO"]);
@@ -86,11 +101,40 @@ const dirty = sanitizeState({
   ],
   stats: { q1: { y: { fg2m: 2, reb: -3, nope: 9 } } },
 });
-assert.equal(dirty.players.length, 1);
-assert.equal(dirty.players[0].name, "Riley");
+assert.equal(dirty.players.length, 2);
+assert.equal(dirty.players[0].name, "");
+assert.equal(dirty.players[1].name, "Riley");
 assert.equal(dirty.stats.q1.y.fg2m, 2);
 assert.equal(dirty.stats.q1.y.reb, 0);
-assert.deepEqual(sanitizeState(null).players, []);
+const blankKept = sanitizeState({ players: DEFAULT_BB_PLAYERS });
+assert.equal(blankKept.players.length, 10);
+assert.equal(blankKept.players.filter((player) => player.onCourt).length, 5);
+assert.ok(blankKept.players.every((player) => player.name === "" && player.number === ""));
+assert.equal(sanitizeState(null).players.length, 10);
+assert.equal(sanitizeState({ players: [] }).players.length, 0);
+const upgraded = loadState({
+  getItem: () =>
+    JSON.stringify({
+      opponent: "North",
+      period: "q2",
+      players: [],
+      opponentByPeriod: { q1: 0, q2: 0, q3: 0, q4: 0, ot: 0 },
+      stats: { q1: {}, q2: {}, q3: {}, q4: {}, ot: {} },
+      history: [],
+    }),
+});
+assert.equal(upgraded.players.length, 10);
+assert.equal(upgraded.opponent, "North");
+assert.equal(upgraded.period, "q2");
+const scoredEmpty = loadState({
+  getItem: () =>
+    JSON.stringify({
+      players: [],
+      opponentByPeriod: { q1: 2, q2: 0, q3: 0, q4: 0, ot: 0 },
+      history: [],
+    }),
+});
+assert.equal(scoredEmpty.players.length, 0);
 
 const csv = toCsv({ ...freshState(), players: dirty.players, stats: dirty.stats, opponent: "North" }, "Home Club");
 assert.ok(csv.includes("Player,#,Pos,Status,PTS,REB,AST,2PT,3PT,FT,FG%,STL,BLK,TO"));

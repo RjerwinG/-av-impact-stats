@@ -1,6 +1,6 @@
 # Impact Stats
 
-Phone stat tracker for volleyball and basketball. Switch sports in the header. Volleyball keeps the one-tap court, subs, box score, voice mode, and its saved roster. Basketball starts with an empty roster: five on the court, a live scoreboard, and the same sub modal.
+Phone stat tracker for volleyball and basketball. Switch sports with the Sport dropdown in the header. Volleyball keeps the one-tap court, subs, box score, voice mode, and its saved roster. Basketball opens with ten blank slots — five starters on the court and five on the bench — plus a live scoreboard and the same sub modal. Names, jerseys, and positions stay empty until you fill them in.
 
 Stats stay in this browser. Volleyball uses `av-impact-stats-v1`. Basketball uses `impact-stats-basketball-v1`, with game history in `impact-stats-basketball-games-v1`. Save PDF writes a stat-sheet file on the device.
 
