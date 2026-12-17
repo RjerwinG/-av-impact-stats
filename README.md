@@ -1,6 +1,6 @@
-# AV Impact
+# Impact Stats
 
-Phone stat tracker for AV Impact volleyball. One tap per play for attack, defense, serve receive, and serving, with a six-player court, subs, box score, CSV export, print, and microphone voice mode.
+Phone stat tracker for volleyball. One tap per play for attack, defense, serve receive, and serving, with a six-player court, subs, box score, CSV export, print, and microphone voice mode.
 
 Stats stay in this browser under the `localStorage` key `av-impact-stats-v1`.
 

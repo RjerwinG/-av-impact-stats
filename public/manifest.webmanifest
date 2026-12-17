@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "AV Impact",
-  "short_name": "AV Impact",
-  "description": "One-tap live volleyball stat sheet for AV Impact.",
+  "name": "Impact Stats",
+  "short_name": "Impact Stats",
+  "description": "One-tap live volleyball stat sheet.",
   "lang": "en",
   "start_url": "./",
   "scope": "./",

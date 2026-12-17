@@ -30,7 +30,7 @@ try {
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: "networkidle" });
 
-  await page.getByRole("heading", { name: "AV Impact", level: 1 }).waitFor();
+  await page.getByRole("heading", { name: "Impact Stats", level: 1 }).waitFor();
   const names = [
     "Mikaela Rae Garcia",
     "Sa\u2019mya Ritchie",
@@ -149,7 +149,7 @@ try {
   const manifestRes = await page.request.get(new URL("manifest.webmanifest", base).toString());
   assert(manifestRes.ok(), "manifest request failed");
   const manifest = await manifestRes.json();
-  assert(manifest.name === "AV Impact", "manifest name");
+  assert(manifest.name === "Impact Stats", "manifest name");
   assert(manifest.display === "standalone", "manifest display");
   for (const icon of manifest.icons) {
     const iconRes = await page.request.get(new URL(icon.src, base).toString());

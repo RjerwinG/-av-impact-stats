@@ -2207,7 +2207,7 @@ export default function App() {
 
   return (
     <Page
-      title="AV Impact"
+      title="Impact Stats"
       summary="One-tap live stat sheet for attacking, defense, serve receive, and serving, with a strict 6-player on-court lineup separated from the bench."
       width="wide"
     >
@@ -3061,7 +3061,7 @@ export default function App() {
               color: "#111111",
             }}
           >
-            AV Impact — Box Score
+            Impact Stats — Box Score
           </div>
           <div
             style={{
