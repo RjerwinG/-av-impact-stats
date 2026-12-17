@@ -105,13 +105,16 @@ try {
   await page.getByRole("button", { name: "Copy CSV" }).click();
   await page.getByRole("button", { name: "Copied CSV" }).waitFor();
 
-  await page.evaluate(() => {
-    window.print = () => {
-      document.body.dataset.printed = "yes";
-    };
-  });
-  await page.getByRole("button", { name: "Print / PDF" }).click();
-  assert((await page.evaluate(() => document.body.dataset.printed)) === "yes", "print was not called");
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Save PDF" }).click(),
+  ]);
+  assert(download.suggestedFilename().endsWith(".pdf"), `pdf name ${download.suggestedFilename()}`);
+  const pdfPath = await download.path();
+  assert(pdfPath, "pdf download missing");
+  const { readFile } = await import("node:fs/promises");
+  const pdfBytes = await readFile(pdfPath);
+  assert(pdfBytes.subarray(0, 4).toString() === "%PDF", "download is not a pdf");
 
   await page.getByRole("button", { name: /Undo/ }).click();
   assert((await mikaelaAgain.getByRole("button", { name: /^Kill / }).innerText()).includes("0"), "undo failed");
@@ -157,6 +160,49 @@ try {
   }
   const apple = await page.request.get(new URL("icons/apple-touch-icon.png", base).toString());
   assert(apple.ok(), "apple touch icon missing");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Basketball", exact: true }).click();
+  await page.getByRole("heading", { name: "No players on the court yet" }).waitFor();
+  await page.waitForFunction(() => window.localStorage.getItem("impact-stats-basketball-v1"));
+  const bbRaw = await page.evaluate(() => window.localStorage.getItem("impact-stats-basketball-v1"));
+  const bbState = JSON.parse(bbRaw);
+  assert(Array.isArray(bbState.players) && bbState.players.length === 0, "basketball roster was not blank");
+  const volleyRaw = await page.evaluate(() => window.localStorage.getItem("av-impact-stats-v1"));
+  assert(volleyRaw.includes("Mikaela Rae Garcia"), "volleyball roster changed");
+
+  for (let i = 1; i <= 5; i += 1) {
+    const form = page.locator(".bb-add-form");
+    await form.getByLabel("Jersey #").fill(String(i + 10));
+    await form.getByLabel("Player name").fill(`Player ${i}`);
+    await form.getByLabel("Position").fill(i === 1 ? "G" : "");
+    await form.getByRole("button", { name: "Add to court" }).click();
+  }
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const bbRows = page.locator(".bb-sheet .av-board-row:not(.av-board-header)");
+  await bbRows.nth(4).waitFor();
+  assert((await bbRows.count()) === 5, `basketball court rows ${await bbRows.count()}`);
+  const lastBox = await bbRows.nth(4).boundingBox();
+  assert(lastBox, "fifth basketball row missing");
+  assert(lastBox.y + lastBox.height <= 396, `fifth player off screen ${JSON.stringify(lastBox)}`);
+  for (let i = 0; i < 5; i += 1) {
+    const row = bbRows.nth(i);
+    for (const label of ["+2", "2×", "+3", "3×", "REB", "AST", "FT+", "FT×", "STL", "BLK", "TO"]) {
+      const pattern = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const button = row.getByRole("button", { name: new RegExp(`^${pattern} for`) });
+      const box = await button.boundingBox();
+      assert(box, `${label} missing on row ${i}`);
+      assert(box.x >= -1 && box.x + box.width <= 848, `${label} row ${i} off to the side ${JSON.stringify(box)}`);
+      assert(box.y + box.height <= 396, `${label} row ${i} below the fold ${JSON.stringify(box)}`);
+    }
+  }
+  await bbRows.nth(0).getByRole("button", { name: /^\+2 for/ }).click();
+  const homeScore = page.locator(".bb-live-score strong").first();
+  await homeScore.waitFor();
+  assert((await homeScore.innerText()) === "2", `home score ${await homeScore.innerText()}`);
+  await page.locator(".bb-opp").getByRole("button", { name: "+2", exact: true }).click();
+  assert((await page.locator(".bb-live-score strong").nth(1).innerText()) === "2", "opponent score did not increase");
 
   assert(pageErrors.length === 0, `page errors: ${pageErrors.join(" | ")}`);
   console.log("browser checks passed");
