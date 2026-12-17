@@ -1,8 +1,8 @@
 # Impact Stats
 
-Phone stat tracker for volleyball. One tap per play for attack, defense, serve receive, and serving, with a six-player court, subs, box score, CSV export, print, and microphone voice mode.
+Phone stat tracker for volleyball and basketball. Switch sports in the header. Volleyball keeps the one-tap court, subs, box score, voice mode, and its saved roster. Basketball starts with an empty roster: five on the court, a live scoreboard, and the same sub modal.
 
-Stats stay in this browser under the `localStorage` key `av-impact-stats-v1`.
+Stats stay in this browser. Volleyball uses `av-impact-stats-v1`. Basketball uses `impact-stats-basketball-v1`, with game history in `impact-stats-basketball-games-v1`. Save PDF writes a stat-sheet file on the device.
 
 ## Run
 

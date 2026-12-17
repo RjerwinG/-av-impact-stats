@@ -28,6 +28,9 @@ import {
 } from "./clubProfile";
 import { describeImport, readMatchFile } from "./matchArchive";
 import { ClubBadge, SettingsScreen } from "./SettingsScreen";
+import { BasketballSheet } from "./BasketballSheet";
+import { loadSport, saveSport, type Sport } from "./basketball";
+import { opponentFromLabel, pdfFilename, saveStatPdf, type PdfTable } from "./savePdf";
 
 const STORAGE_KEY = "av-impact-stats-v1";
 const IMPORT_BACKUP_KEY = "av-impact-stats-v1-backup";
@@ -890,6 +893,10 @@ export default function App() {
     loadClub(typeof window === "undefined" ? null : window.localStorage)
   );
   const [screen, setScreen] = useState<"sheet" | "settings">("sheet");
+  const [sport, setSport] = useState<Sport>(() =>
+    loadSport(typeof window === "undefined" ? null : window.localStorage)
+  );
+  const [pdfNote, setPdfNote] = useState<string | null>(null);
   const [subOutModalId, setSubOutModalId] = useState<string | null>(null);
   const [matchHistory, setMatchHistory] = useState<HistoryNote[]>(() =>
     loadMatchHistory(typeof window === "undefined" ? null : window.localStorage)
@@ -1035,6 +1042,24 @@ export default function App() {
   const [voiceMicPerm, setVoiceMicPerm] = useState<string>("");
   const wantListeningRef = useRef<boolean>(false);
   const recognitionRef = useRef<VoiceRecognition | null>(null);
+
+  useEffect(() => {
+    saveSport(sport, typeof window === "undefined" ? null : window.localStorage);
+    if (sport === "volleyball") return;
+    wantListeningRef.current = false;
+    setVoiceOn(false);
+    const rec = recognitionRef.current;
+    if (!rec) return;
+    try {
+      rec.abort();
+    } catch {
+      try {
+        rec.stop();
+      } catch {
+        // voice is already stopped
+      }
+    }
+  }, [sport]);
   const voiceTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const restartTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const watchdogRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -1536,12 +1561,6 @@ export default function App() {
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
       });
-    }
-  };
-
-  const printStatSheet = () => {
-    if (typeof window !== "undefined" && typeof window.print === "function") {
-      window.print();
     }
   };
 
@@ -2112,159 +2131,63 @@ export default function App() {
     </button>
   );
 
-  const buildPrintTable = (title: string, view: SetView) => {
-    const totals = sumLines(
-      players.map((p: Player) => getPlayerLineForView(p.id, view))
-    );
-    const totalTa = totalAttempts(totals);
-    const totalPct = formatHitPct(totals.kills, totals.errors, totalTa);
-    const totalPass = formatPassRating(totals);
-    const totalServe = formatServePct(
-      totals.aces,
-      totals.serveInPlay,
-      totals.serveErrors
-    );
-    const cellStyle: CSSProperties = {
-      padding: "4px 6px",
-      borderBottom: `1px solid ${theme.border.subtle}`,
-      textAlign: "right",
-      fontSize: 11,
-      whiteSpace: "nowrap",
+  const saveVolleyballPdf = () => {
+    const columns = ["#", "Player", "K", "E", "TA", "Hit %", "Ast", "Dig", "BLK", "BA", "BE", "Tot", "+/-", "SR3", "SR2", "SR1", "SRE", "Rec", "Pass", "In", "Ace", "SE", "Srv %"];
+    const tableFor = (title: string, view: SetView): PdfTable => {
+      const totals = sumLines(players.map((p: Player) => getPlayerLineForView(p.id, view)));
+      const cells = (line: StatLine, name: string, number: string): string[] => {
+        const ta = totalAttempts(line);
+        return [
+          number,
+          name,
+          String(line.kills),
+          String(line.errors),
+          String(ta),
+          formatHitPct(line.kills, line.errors, ta),
+          String(line.assists),
+          String(line.digs),
+          String(line.blocks),
+          String(line.blockAssists),
+          String(line.blockErrors),
+          formatBlockTotal(line),
+          formatBlockDelta(line),
+          String(line.sr3),
+          String(line.sr2),
+          String(line.sr1),
+          String(line.sre),
+          String(receiveAttempts(line)),
+          formatPassRating(line),
+          String(line.serveInPlay),
+          String(line.aces),
+          String(line.serveErrors),
+          formatServePct(line.aces, line.serveInPlay, line.serveErrors),
+        ];
+      };
+      const rows = players.map((p: Player) =>
+        cells(
+          getPlayerLineForView(p.id, view),
+          p.onCourt ? p.name : `${p.name} (Bench)`,
+          p.number ? `#${p.number}` : "\u2014"
+        )
+      );
+      rows.push(cells(totals, "Team Total", ""));
+      return { title, columns, rows };
     };
-    const leftCellStyle: CSSProperties = {
-      ...cellStyle,
-      textAlign: "left",
-    };
-    return (
-      <div
-        key={view}
-        style={{
-          marginTop: 14,
-          breakInside: "avoid",
-          pageBreakInside: "avoid",
-        }}
-      >
-        <div
-          style={{
-            fontWeight: theme.weight.semibold,
-            fontSize: 13,
-            marginBottom: 6,
-            color: theme.text.primary,
-          }}
-        >
-          {title}
-        </div>
-        <table
-          style={{
-            width: "100%",
-            borderCollapse: "collapse",
-            fontFamily: theme.font.family,
-            color: theme.text.primary,
-          }}
-        >
-          <thead>
-            <tr style={{ borderBottom: `1px solid ${theme.border.strong}` }}>
-              <th style={leftCellStyle}>#</th>
-              <th style={leftCellStyle}>Player</th>
-              <th style={cellStyle}>K</th>
-              <th style={cellStyle}>E</th>
-              <th style={cellStyle}>TA</th>
-              <th style={cellStyle}>Hit %</th>
-              <th style={cellStyle}>Ast</th>
-              <th style={cellStyle}>Dig</th>
-              <th style={cellStyle}>BLK</th>
-              <th style={cellStyle}>BA</th>
-              <th style={cellStyle}>BE</th>
-              <th style={cellStyle}>Tot</th>
-              <th style={cellStyle}>+/-</th>
-              <th style={cellStyle}>SR3</th>
-              <th style={cellStyle}>SR2</th>
-              <th style={cellStyle}>SR1</th>
-              <th style={cellStyle}>SRE</th>
-              <th style={cellStyle}>Rec</th>
-              <th style={cellStyle}>Pass</th>
-              <th style={cellStyle}>In</th>
-              <th style={cellStyle}>Ace</th>
-              <th style={cellStyle}>SE</th>
-              <th style={cellStyle}>Srv %</th>
-            </tr>
-          </thead>
-          <tbody>
-            {players.map((p: Player) => {
-              const line = getPlayerLineForView(p.id, view);
-              const ta = totalAttempts(line);
-              const pct = formatHitPct(line.kills, line.errors, ta);
-              return (
-                <tr key={p.id} style={{ background: `${colorFor(p.id)}22` }}>
-                  <td
-                    style={{
-                      ...leftCellStyle,
-                      borderLeft: `5px solid ${colorFor(p.id)}`,
-                    }}
-                  >
-                    {p.number ? `#${p.number}` : "-"}
-                  </td>
-                  <td style={leftCellStyle}>
-                    {p.onCourt ? p.name : `${p.name} (Bench)`}
-                  </td>
-                  <td style={cellStyle}>{line.kills}</td>
-                  <td style={cellStyle}>{line.errors}</td>
-                  <td style={cellStyle}>{ta}</td>
-                  <td style={cellStyle}>{pct}</td>
-                  <td style={cellStyle}>{line.assists}</td>
-                  <td style={cellStyle}>{line.digs}</td>
-                  <td style={cellStyle}>{line.blocks}</td>
-                  <td style={cellStyle}>{line.blockAssists}</td>
-                  <td style={cellStyle}>{line.blockErrors}</td>
-                  <td style={cellStyle}>{formatBlockTotal(line)}</td>
-                  <td style={cellStyle}>{formatBlockDelta(line)}</td>
-                  <td style={cellStyle}>{line.sr3}</td>
-                  <td style={cellStyle}>{line.sr2}</td>
-                  <td style={cellStyle}>{line.sr1}</td>
-                  <td style={cellStyle}>{line.sre}</td>
-                  <td style={cellStyle}>{receiveAttempts(line)}</td>
-                  <td style={cellStyle}>{formatPassRating(line)}</td>
-                  <td style={cellStyle}>{line.serveInPlay}</td>
-                  <td style={cellStyle}>{line.aces}</td>
-                  <td style={cellStyle}>{line.serveErrors}</td>
-                  <td style={cellStyle}>{formatServePct(line.aces, line.serveInPlay, line.serveErrors)}</td>
-                </tr>
-              );
-            })}
-            <tr
-              style={{
-                borderTop: `1px solid ${theme.border.strong}`,
-                fontWeight: theme.weight.semibold,
-              }}
-            >
-              <td style={leftCellStyle} />
-              <td style={leftCellStyle}>Team Total</td>
-              <td style={cellStyle}>{totals.kills}</td>
-              <td style={cellStyle}>{totals.errors}</td>
-              <td style={cellStyle}>{totalTa}</td>
-              <td style={cellStyle}>{totalPct}</td>
-              <td style={cellStyle}>{totals.assists}</td>
-              <td style={cellStyle}>{totals.digs}</td>
-              <td style={cellStyle}>{totals.blocks}</td>
-              <td style={cellStyle}>{totals.blockAssists}</td>
-              <td style={cellStyle}>{totals.blockErrors}</td>
-              <td style={cellStyle}>{formatBlockTotal(totals)}</td>
-              <td style={cellStyle}>{formatBlockDelta(totals)}</td>
-              <td style={cellStyle}>{totals.sr3}</td>
-              <td style={cellStyle}>{totals.sr2}</td>
-              <td style={cellStyle}>{totals.sr1}</td>
-              <td style={cellStyle}>{totals.sre}</td>
-              <td style={cellStyle}>{receiveAttempts(totals)}</td>
-              <td style={cellStyle}>{totalPass}</td>
-              <td style={cellStyle}>{totals.serveInPlay}</td>
-              <td style={cellStyle}>{totals.aces}</td>
-              <td style={cellStyle}>{totals.serveErrors}</td>
-              <td style={cellStyle}>{totalServe}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    );
+    const matchTotals = sumLines(players.map((p: Player) => getPlayerLineForView(p.id, "match")));
+    const matchTa = totalAttempts(matchTotals);
+    const opponent = opponentFromLabel(matchLabel, club.clubName);
+    void saveStatPdf({
+      filename: pdfFilename("volleyball", opponent),
+      sportLabel: "Volleyball",
+      clubName: club.clubName,
+      opponent,
+      score: `Kills ${matchTotals.kills} \u00b7 Hit % ${formatHitPct(matchTotals.kills, matchTotals.errors, matchTa)} \u00b7 Digs ${matchTotals.digs} \u00b7 Aces ${matchTotals.aces}`,
+      primaryColor: club.primaryColor,
+      secondaryColor: club.secondaryColor,
+      tables: [tableFor("Match total", "match"), ...playedSets.map((sid: SetId) => tableFor(SET_LABELS[sid], sid))],
+    })
+      .then((how) => setPdfNote(how === "shared" ? "Share sheet opened." : "PDF saved to this device."))
+      .catch(() => setPdfNote("Couldn't save the PDF."));
   };
 
   const updateClubName = (name: string) => {
@@ -2340,7 +2263,11 @@ export default function App() {
   return (
     <Page
       title="Impact Stats"
-      summary="One-tap live stat sheet for attacking, defense, serve receive, and serving, with a strict 6-player on-court lineup separated from the bench."
+      summary={
+        sport === "basketball"
+          ? "Five on the court. Everyday stats sit in the first row, then free throws, steals, blocks, and turnovers."
+          : "One-tap live stat sheet for attacking, defense, serve receive, and serving, with a strict 6-player on-court lineup separated from the bench."
+      }
       width="wide"
       style={{
         ["--club-primary" as string]: club.primaryColor,
@@ -2357,11 +2284,23 @@ export default function App() {
               <p className="club-name">{club.clubName.trim() || "Home Club"}</p>
             </div>
           </div>
+          <div className="sport-switch" role="group" aria-label="Sport">
+            <button type="button" aria-pressed={sport === "volleyball"} onClick={() => setSport("volleyball")}>
+              Volleyball
+            </button>
+            <button type="button" aria-pressed={sport === "basketball"} onClick={() => setSport("basketball")}>
+              Basketball
+            </button>
+          </div>
           <nav className="app-tabs" aria-label="App sections">
             <button type="button" aria-pressed={screen === "sheet"} onClick={() => setScreen("sheet")}>Sheet</button>
             <button type="button" aria-pressed={screen === "settings"} onClick={() => setScreen("settings")}>Settings</button>
           </nav>
-          <p className="page-summary">One-tap live stat sheet for attacking, defense, serve receive, and serving, with a strict 6-player on-court lineup separated from the bench.</p>
+          <p className="page-summary">
+            {sport === "basketball"
+              ? "Five on the court. Everyday stats sit in the first row, then free throws, steals, blocks, and turnovers."
+              : "One-tap live stat sheet for attacking, defense, serve receive, and serving, with a strict 6-player on-court lineup separated from the bench."}
+          </p>
         </>
       }
     >
@@ -2493,6 +2432,7 @@ export default function App() {
           h1 + div,
           .app-brand,
           .app-tabs,
+          .sport-switch,
           .page-summary {
             display: none !important;
           }
@@ -2509,46 +2449,6 @@ export default function App() {
           }
           .av-board-row > div:first-child div {
             font-size: 10px !important;
-          }
-        }
-        @media print {
-          @page {
-            size: landscape;
-            margin: 0.35in;
-          }
-          .av-print-only, .av-print-only * {
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-          }
-          body *:not(:has(.av-print-only)):not(.av-print-only):not(.av-print-only *) {
-            display: none !important;
-          }
-          .av-print-only {
-            display: block !important;
-            width: 100% !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            background: #ffffff !important;
-            color: #111111 !important;
-          }
-          .av-print-only table {
-            width: 100% !important;
-            font-size: 10px !important;
-            border-collapse: collapse !important;
-            color: #111111 !important;
-          }
-          .av-print-only th,
-          .av-print-only td {
-            padding: 4px 5px !important;
-            border-bottom: 1px solid #d4d4d8 !important;
-            color: #111111 !important;
-          }
-          .av-print-only thead tr {
-            border-bottom: 2px solid #111111 !important;
-          }
-          .av-print-only tbody tr:last-child td {
-            border-top: 2px solid #111111 !important;
-            font-weight: 700 !important;
           }
         }
       `}</style>
@@ -2591,6 +2491,8 @@ export default function App() {
             </div>
           ) : null}
         </>
+      ) : sport === "basketball" ? (
+        <BasketballSheet club={club} theme={theme} />
       ) : (
       <>
       <div className="av-top-section">
@@ -3135,13 +3037,13 @@ export default function App() {
 
       <Section
         heading={`Box Score — ${SET_LABELS[activeView]}`}
-        caption="Includes every player on the roster (on court and bench). Use Print / PDF for a full landscape stat sheet."
+        caption="Includes every player on the roster (on court and bench). Save PDF downloads a stat sheet to this device."
         actions={
           <div className="av-no-print av-sheet-actions">
             <Button
-              label="Print / PDF"
+              label="Save PDF"
               variant="primary"
-              onClick={printStatSheet}
+              onClick={saveVolleyballPdf}
             />
             <label className="av-file-btn">
               Import
@@ -3248,32 +3150,7 @@ export default function App() {
             rows={boxScoreRows}
           />
         </div>
-
-        <div className="av-print-only">
-          <div
-            style={{
-              fontSize: 18,
-              fontWeight: 700,
-              marginBottom: 4,
-              color: "#111111",
-            }}
-          >
-            {matchLabel}
-          </div>
-          <div
-            style={{
-              fontSize: 12,
-              marginBottom: 12,
-              color: "#444444",
-            }}
-          >
-            {matchLabel}
-          </div>
-          {buildPrintTable("Match Total", "match")}
-          {playedSets.map((sid: SetId) =>
-            buildPrintTable(SET_LABELS[sid], sid)
-          )}
-        </div>
+        {pdfNote ? <p className="settings-ok" role="status">{pdfNote}</p> : null}
       </Section>
 
       <Section
