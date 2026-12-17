@@ -166,7 +166,7 @@ export function BasketballSheet({ club, theme }: { club: ClubProfile; theme: Gro
           {
             id: `b${Date.now().toString(36)}${prev.players.length}`,
             number,
-            name: name || `Player ${number || prev.players.length + 1}`,
+            name,
             position,
             onCourt: place,
           },
@@ -241,9 +241,10 @@ export function BasketballSheet({ club, theme }: { club: ClubProfile; theme: Gro
       const line = lineFor(state.stats, player.id, "game");
       const spot = player.position.trim() ? ` · ${player.position.trim()}` : "";
       const benchNote = player.onCourt ? "" : " (Bench)";
+      const shown = player.name.trim() || playerTag(player);
       return [
         player.number ? `#${player.number}` : "—",
-        `${player.name}${spot}${benchNote}`,
+        `${shown}${spot}${benchNote}`,
         String(points(line)),
         String(line.reb),
         String(line.ast),
@@ -326,9 +327,10 @@ export function BasketballSheet({ club, theme }: { club: ClubProfile; theme: Gro
   const boxRows: TableCell[][] = state.players.map((player) => {
     const line = lineFor(state.stats, player.id, state.period);
     const spot = player.position.trim() ? ` · ${player.position.trim()}` : "";
+    const shown = player.name.trim() || playerTag(player);
     return [
       player.number ? `#${player.number}` : "—",
-      `${player.onCourt ? player.name : `${player.name} (Bench)`}${spot}`,
+      `${player.onCourt ? shown : `${shown} (Bench)`}${spot}`,
       String(points(line)),
       String(line.reb),
       String(line.ast),
@@ -362,7 +364,7 @@ export function BasketballSheet({ club, theme }: { club: ClubProfile; theme: Gro
       type="button"
       className="av-tap"
       disabled={readOnly}
-      aria-label={`${label} for ${player.name || player.number || "player"}`}
+      aria-label={`${label} for ${playerTag(player)}`}
       onClick={() => record(player, stat)}
       style={tapStyle(stat)}
     >
@@ -643,7 +645,7 @@ export function BasketballSheet({ club, theme }: { club: ClubProfile; theme: Gro
         {state.players.length > 0 ? <CodeBlock language="csv">{toCsv(state, clubName)}</CodeBlock> : null}
       </Section>
 
-      <Section heading="Roster" caption="Names, jersey numbers, and optional positions. A new game keeps this roster and clears the stats." collapsible defaultOpen={state.players.length === 0}>
+      <Section heading="Roster" caption="Names, jersey numbers, and positions start blank. Fill them in here, add a player, or remove a slot. A new game keeps this roster and clears the stats." collapsible defaultOpen={state.players.length === 0}>
         {state.players.map((player) => (
           <div key={player.id} className="bb-roster-row">
             <Input label="Jersey #" value={player.number} onChange={(value) => updatePlayer(player.id, "number", value)} placeholder="#" />
@@ -733,7 +735,7 @@ export function BasketballSheet({ club, theme }: { club: ClubProfile; theme: Gro
             <ul className="sub-list">
               {bench.map((player) => (
                 <li key={player.id}>
-                  <span>#{player.number} {player.name}{player.position.trim() ? ` · ${player.position.trim()}` : ""}</span>
+                  <span>{playerTag(player)}{player.position.trim() ? ` · ${player.position.trim()}` : ""}</span>
                   <button type="button" className="btn btn-primary" onClick={() => swap(subOutPlayer.id, player.id)}>
                     Sub In
                   </button>

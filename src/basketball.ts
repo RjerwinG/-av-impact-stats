@@ -1,4 +1,4 @@
-/** Basketball sheet state. The default roster is empty on purpose. Volleyball keeps its own roster. */
+/** Basketball sheet state. The default roster is ten blank slots. Volleyball keeps its own roster. */
 
 export const BB_STORAGE_KEY = "impact-stats-basketball-v1";
 export const BB_GAMES_KEY = "impact-stats-basketball-games-v1";
@@ -93,9 +93,16 @@ export const PERIOD_LABELS: Record<PeriodView, string> = {
   game: "Game",
 };
 export const MAX_ON_COURT = 5;
+export const BENCH_SLOTS = 5;
 
-/** Blank on first launch, reset, and a new season. No sample names or jersey numbers. */
-export const DEFAULT_BB_PLAYERS: BbPlayer[] = [];
+/** Ten blank slots: five starters on the court and five on the bench. No sample names or jersey numbers. */
+export const DEFAULT_BB_PLAYERS: BbPlayer[] = Array.from({ length: MAX_ON_COURT + BENCH_SLOTS }, (_, index) => ({
+  id: `bb-slot-${index + 1}`,
+  number: "",
+  name: "",
+  position: "",
+  onCourt: index < MAX_ON_COURT,
+}));
 
 export const PRIMARY_STATS: { key: BbStat; label: string }[] = [
   { key: "fg2m", label: "+2" },
@@ -185,12 +192,18 @@ export function sanitizeLine(raw: unknown): BbLine {
 function sanitizePlayer(raw: unknown): BbPlayer | null {
   if (!raw || typeof raw !== "object") return null;
   const rec = raw as Record<string, unknown>;
-  const name = typeof rec.name === "string" ? rec.name : "";
-  const number = typeof rec.number === "string" ? rec.number : "";
-  const position = typeof rec.position === "string" ? rec.position : "";
-  if (!name.trim() && !number.trim()) return null;
-  const id = typeof rec.id === "string" && rec.id.trim() ? rec.id : `b${Math.random().toString(36).slice(2, 8)}`;
-  return { id, number, name, position, onCourt: rec.onCourt === true };
+  const name = typeof rec.name === "string" ? rec.name.trim() : "";
+  const number = typeof rec.number === "string" ? rec.number.trim() : "";
+  const position = typeof rec.position === "string" ? rec.position.trim() : "";
+  const id = typeof rec.id === "string" ? rec.id.trim() : "";
+  if (!id && !name && !number) return null;
+  return {
+    id: id || `b${Math.random().toString(36).slice(2, 8)}`,
+    number,
+    name,
+    position,
+    onCourt: rec.onCourt === true,
+  };
 }
 
 function capCourt(players: BbPlayer[]): BbPlayer[] {
@@ -303,8 +316,13 @@ export function opponentTotal(pointsByPeriod: Record<PeriodId, number>): number 
 }
 
 export function playerTag(player: BbPlayer): string {
-  const name = player.name.trim() || "Player";
-  return player.number.trim() ? `#${player.number.trim()} ${name}` : name;
+  const name = player.name.trim();
+  const number = player.number.trim();
+  if (number && name) return `#${number} ${name}`;
+  if (name) return name;
+  if (number) return `#${number}`;
+  const slot = /^bb-slot-(\d+)$/.exec(player.id);
+  return slot ? `#${slot[1]}` : "Player";
 }
 
 export function recordingPeriod(view: PeriodView): PeriodId {
@@ -443,7 +461,11 @@ export function loadState(storage?: Pick<Storage, "getItem"> | null): BbState {
   try {
     const raw = store.getItem(BB_STORAGE_KEY);
     if (!raw) return freshState();
-    return sanitizeState(JSON.parse(raw));
+    const state = sanitizeState(JSON.parse(raw));
+    if (state.players.length === 0 && state.history.length === 0 && !sheetHasActivity(state)) {
+      return { ...state, players: DEFAULT_BB_PLAYERS.map((player) => ({ ...player })) };
+    }
+    return state;
   } catch {
     return freshState();
   }

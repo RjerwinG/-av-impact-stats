@@ -2284,18 +2284,26 @@ export default function App() {
               <p className="club-name">{club.clubName.trim() || "Home Club"}</p>
             </div>
           </div>
-          <div className="sport-switch" role="group" aria-label="Sport">
-            <button type="button" aria-pressed={sport === "volleyball"} onClick={() => setSport("volleyball")}>
-              Volleyball
-            </button>
-            <button type="button" aria-pressed={sport === "basketball"} onClick={() => setSport("basketball")}>
-              Basketball
-            </button>
+          <div className="app-toolbar">
+            <label className="sport-switch">
+              <span className="sport-switch-kicker">Sport</span>
+              <select
+                aria-label="Sport"
+                value={sport}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  if (next === "volleyball" || next === "basketball") setSport(next);
+                }}
+              >
+                <option value="volleyball">Volleyball</option>
+                <option value="basketball">Basketball</option>
+              </select>
+            </label>
+            <nav className="app-tabs" aria-label="App sections">
+              <button type="button" aria-pressed={screen === "sheet"} onClick={() => setScreen("sheet")}>Sheet</button>
+              <button type="button" aria-pressed={screen === "settings"} onClick={() => setScreen("settings")}>Settings</button>
+            </nav>
           </div>
-          <nav className="app-tabs" aria-label="App sections">
-            <button type="button" aria-pressed={screen === "sheet"} onClick={() => setScreen("sheet")}>Sheet</button>
-            <button type="button" aria-pressed={screen === "settings"} onClick={() => setScreen("settings")}>Settings</button>
-          </nav>
           <p className="page-summary">
             {sport === "basketball"
               ? "Five on the court. Everyday stats sit in the first row, then free throws, steals, blocks, and turnovers."
@@ -2431,6 +2439,7 @@ export default function App() {
           h1 + p,
           h1 + div,
           .app-brand,
+          .app-toolbar,
           .app-tabs,
           .sport-switch,
           .page-summary {
