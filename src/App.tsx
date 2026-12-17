@@ -15,6 +15,19 @@ import {
 import { createRecordingContext, decodeRecording } from "./decodeAudio";
 import { parseStatImport, type ImportPlan, type ImportSetId, type ImportedLine } from "./importStats";
 import { countSwears, withoutSwears } from "./swears";
+import {
+  DEFAULT_CLUB,
+  loadClub,
+  loadMatchHistory,
+  matchLabelFor,
+  saveClub,
+  saveMatchHistory,
+  subOutChoice,
+  type ClubProfile,
+  type HistoryNote,
+} from "./clubProfile";
+import { describeImport, readMatchFile } from "./matchArchive";
+import { ClubBadge, SettingsScreen } from "./SettingsScreen";
 
 const STORAGE_KEY = "av-impact-stats-v1";
 const IMPORT_BACKUP_KEY = "av-impact-stats-v1-backup";
@@ -839,9 +852,12 @@ function parseVoice(text: string, players: Player[]): VoiceHit[] {
 export default function App() {
   const theme = useGrokTheme();
 
-  const [matchLabel, setMatchLabel] = useState<string>(
-    typeof SAVED?.matchLabel === "string" ? (SAVED.matchLabel as string) : "AV Impact vs. Opponent"
-  );
+  const [matchLabel, setMatchLabel] = useState<string>(() => {
+    const saved = typeof SAVED?.matchLabel === "string" ? SAVED.matchLabel : "";
+    const clubName = loadClub(typeof window === "undefined" ? null : window.localStorage).clubName;
+    if (!saved || saved === "AV Impact vs. Opponent") return matchLabelFor(clubName);
+    return saved;
+  });
   const [activeView, setActiveView] = useState<SetView>(
     typeof SAVED?.activeView === "string" ? (SAVED.activeView as SetView) : "set1"
   );
@@ -870,6 +886,17 @@ export default function App() {
     return typeof saved === "number" && Number.isFinite(saved) && saved > 0 ? Math.floor(saved) : 0;
   });
   const [swearMenu, setSwearMenu] = useState<{ top: number; left: number } | null>(null);
+  const [club, setClub] = useState<ClubProfile>(() =>
+    loadClub(typeof window === "undefined" ? null : window.localStorage)
+  );
+  const [screen, setScreen] = useState<"sheet" | "settings">("sheet");
+  const [subOutModalId, setSubOutModalId] = useState<string | null>(null);
+  const [matchHistory, setMatchHistory] = useState<HistoryNote[]>(() =>
+    loadMatchHistory(typeof window === "undefined" ? null : window.localStorage)
+  );
+  const [settingsNote, setSettingsNote] = useState<string | null>(null);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [pendingPlans, setPendingPlans] = useState<ImportPlan[] | null>(null);
   const [importPlan, setImportPlan] = useState<ImportPlan | null>(null);
   const [recordingNote, setRecordingNote] = useState<string | null>(null);
   const [recordingDetail, setRecordingDetail] = useState<string | null>(null);
@@ -895,6 +922,14 @@ export default function App() {
       // storage unavailable; nothing to do
     }
   }, [matchLabel, activeView, players, stats, history, swearCount]);
+
+  useEffect(() => {
+    saveClub(typeof window === "undefined" ? null : window.localStorage, club);
+  }, [club]);
+
+  useEffect(() => {
+    saveMatchHistory(typeof window === "undefined" ? null : window.localStorage, matchHistory);
+  }, [matchHistory]);
 
   const [subbingOutId, setSubbingOutId] = useState<string | null>(null);
   const [subbingInId, setSubbingInId] = useState<string | null>(null);
@@ -1403,6 +1438,11 @@ export default function App() {
       performSwap(courtPlayerId, subbingInId);
       return;
     }
+    const benchCount = players.filter((player: Player) => !player.onCourt).length;
+    if (subOutChoice(benchCount) === "modal") {
+      setSubOutModalId(courtPlayerId);
+      return;
+    }
     setSubbingInId(null);
     setSubbingOutId((prev: string | null) =>
       prev === courtPlayerId ? null : courtPlayerId
@@ -1540,32 +1580,54 @@ export default function App() {
     }
   };
 
-  const applyImport = () => {
-    if (!importPlan || importPlan.matched.length === 0) return;
+  const applyImport = (source?: ImportPlan | ImportPlan[]) => {
+    const plans = Array.isArray(source)
+      ? source
+      : source && typeof source === "object" && "matched" in source
+        ? [source]
+        : importPlan
+          ? [importPlan]
+          : [];
+    if (plans.length === 0 || plans.every((plan) => plan.matched.length === 0)) return;
     saveImportBackup();
-    const incoming = importPlan.bySet;
-    const replacesStats = importPlan.sets.some((setId: ImportSetId) => hasSetStats(setId));
-    const nextStats: StatsBySet = { ...stats };
-    for (const setId of importPlan.sets) {
-      const rows = incoming[setId];
-      if (!rows) continue;
-      const setMap = { ...nextStats[setId] };
-      for (const [playerId, line] of Object.entries(rows)) {
-        setMap[playerId] = { ...EMPTY_LINE, ...(line as ImportedLine) };
+    const replacesStats = plans.some((plan) => plan.sets.some((setId: ImportSetId) => hasSetStats(setId)));
+    let nextStats: StatsBySet = { ...stats };
+    let nextHistory = history;
+    for (const plan of plans) {
+      for (const setId of plan.sets) {
+        const rows = plan.bySet[setId];
+        if (!rows) continue;
+        const setMap = { ...(nextStats[setId] ?? {}) };
+        for (const [playerId, line] of Object.entries(rows)) {
+          setMap[playerId] = { ...EMPTY_LINE, ...(line as ImportedLine) };
+        }
+        nextStats = { ...nextStats, [setId]: setMap };
       }
-      nextStats[setId] = setMap;
+      nextHistory = nextHistory.filter((entry: HistoryEntry) => {
+        const rows = plan.bySet[entry.setId];
+        return !rows || rows[entry.playerId] == null;
+      });
     }
-    const nextHistory = history.filter((entry: HistoryEntry) => {
-      const rows = incoming[entry.setId];
-      return !rows || rows[entry.playerId] == null;
-    });
     const nextTally = replacesStats ? 0 : swearCount;
     setStats(nextStats);
     setHistory(nextHistory);
     setSwearCount(nextTally);
     persistGame({ stats: nextStats, history: nextHistory, swearCount: nextTally });
-    if (importPlan.sets.length === 1) setActiveView(importPlan.sets[0]);
+    if (plans.length === 1 && plans[0].sets.length === 1) setActiveView(plans[0].sets[0]);
     setImportPlan(null);
+    const summary = describeImport(plans);
+    const note = `Imported ${summary.matches} ${summary.matches === 1 ? "match" : "matches"}, ${summary.players} ${summary.players === 1 ? "player" : "players"} into Match History.`;
+    setSettingsNote(note);
+    setMatchHistory((prev) => [
+      ...prev,
+      {
+        id: `m${Date.now()}`,
+        label: matchLabel,
+        importedAt: new Date().toISOString(),
+        playerCount: summary.players,
+        matchCount: summary.matches,
+      },
+    ]);
   };
 
   const restoreImportBackup = () => {
@@ -1987,8 +2049,8 @@ export default function App() {
   const inlineActionStyle = (highlighted: boolean): CSSProperties => ({
     padding: "3px 8px",
     borderRadius: theme.radius.sm,
-    border: `1px solid ${highlighted ? theme.border.focus : theme.border.default}`,
-    background: highlighted ? theme.fill.accentSubtle : theme.bg.base,
+    border: `1px solid ${highlighted ? club.primaryColor : club.secondaryColor}`,
+    background: highlighted ? `${club.primaryColor}22` : theme.bg.base,
     color: highlighted ? theme.text.primary : theme.text.secondary,
     fontSize: theme.font.caption.fontSize,
     fontWeight: theme.weight.semibold,
@@ -2205,11 +2267,103 @@ export default function App() {
     );
   };
 
+  const updateClubName = (name: string) => {
+    setClub((prev) => {
+      setMatchLabel((label) =>
+        label === matchLabelFor(prev.clubName) || label === "AV Impact vs. Opponent"
+          ? matchLabelFor(name)
+          : label
+      );
+      return { ...prev, clubName: name, updatedAt: new Date().toISOString() };
+    });
+  };
+
+  const updateClubColors = (primary: string, secondary: string) => {
+    setClub((prev) => ({
+      ...prev,
+      primaryColor: primary,
+      secondaryColor: secondary,
+      updatedAt: new Date().toISOString(),
+    }));
+  };
+
+  const onClubLogo = (file: File) => {
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => {
+      const max = 192;
+      const scale = Math.min(1, max / Math.max(image.width, image.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      const logoDataUrl = canvas.toDataURL("image/jpeg", 0.82);
+      setClub((prev) => ({ ...prev, logoDataUrl, updatedAt: new Date().toISOString() }));
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      setSettingsError("That image could not be read.");
+    };
+    image.src = url;
+  };
+
+  const onSettingsImport = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === "string" ? reader.result : "";
+      const read = readMatchFile(text, players, fallbackImportSet());
+      if (read.error || read.plans.length === 0) {
+        setPendingPlans(null);
+        setSettingsNote(null);
+        setSettingsError(read.error || "No stat rows matched the roster.");
+        return;
+      }
+      setSettingsError(null);
+      setPendingPlans(read.plans);
+    };
+    reader.onerror = () => setSettingsError("Couldn't read that file.");
+    reader.readAsText(file);
+  };
+
+  const confirmSettingsImport = () => {
+    if (!pendingPlans) return;
+    applyImport(pendingPlans);
+    setPendingPlans(null);
+    setScreen("sheet");
+  };
+
+  const subOutPlayer = players.find((player: Player) => player.id === subOutModalId) ?? null;
+
   return (
     <Page
       title="Impact Stats"
       summary="One-tap live stat sheet for attacking, defense, serve receive, and serving, with a strict 6-player on-court lineup separated from the bench."
       width="wide"
+      style={{
+        ["--club-primary" as string]: club.primaryColor,
+        ["--club-secondary" as string]: club.secondaryColor,
+        ["--accent" as string]: club.primaryColor,
+        ["--border-focus" as string]: club.primaryColor,
+      }}
+      brand={
+        <>
+          <div className="app-brand">
+            <ClubBadge club={club} size={48} />
+            <div>
+              <h1>Impact Stats</h1>
+              <p className="club-name">{club.clubName.trim() || "Home Club"}</p>
+            </div>
+          </div>
+          <nav className="app-tabs" aria-label="App sections">
+            <button type="button" aria-pressed={screen === "sheet"} onClick={() => setScreen("sheet")}>Sheet</button>
+            <button type="button" aria-pressed={screen === "settings"} onClick={() => setScreen("settings")}>Settings</button>
+          </nav>
+          <p className="page-summary">One-tap live stat sheet for attacking, defense, serve receive, and serving, with a strict 6-player on-court lineup separated from the bench.</p>
+        </>
+      }
     >
       <style>{`
         .av-print-only {
@@ -2336,7 +2490,10 @@ export default function App() {
         @media (orientation: landscape) and (max-width: 1100px) and (max-height: 500px) {
           h1,
           h1 + p,
-          h1 + div {
+          h1 + div,
+          .app-brand,
+          .app-tabs,
+          .page-summary {
             display: none !important;
           }
           .av-top-section h2 ~ p,
@@ -2395,6 +2552,47 @@ export default function App() {
           }
         }
       `}</style>
+      {screen === "settings" ? (
+        <>
+          <SettingsScreen
+            club={club}
+            history={matchHistory}
+            importNote={settingsNote}
+            importError={settingsError}
+            onClubName={updateClubName}
+            onColors={updateClubColors}
+            onResetBranding={() =>
+              setClub((prev) => ({
+                ...prev,
+                primaryColor: DEFAULT_CLUB.primaryColor,
+                secondaryColor: DEFAULT_CLUB.secondaryColor,
+                updatedAt: new Date().toISOString(),
+              }))
+            }
+            onLogo={onClubLogo}
+            onRemoveLogo={() =>
+              setClub((prev) => ({ ...prev, logoDataUrl: null, updatedAt: new Date().toISOString() }))
+            }
+            onImportFile={onSettingsImport}
+          />
+          {pendingPlans ? (
+            <div className="av-modal-back" role="presentation">
+              <div className="av-modal" role="dialog" aria-modal="true" aria-labelledby="import-confirm-title">
+                <h2 id="import-confirm-title">Import these stats?</h2>
+                <p>
+                  {describeImport(pendingPlans).matches} {describeImport(pendingPlans).matches === 1 ? "match" : "matches"},{" "}
+                  {describeImport(pendingPlans).players} players. The latest match replaces the live sheet. Every match is added to Match History.
+                </p>
+                <div className="av-sheet-actions">
+                  <button type="button" className="btn btn-primary" onClick={confirmSettingsImport}>Import</button>
+                  <button type="button" className="btn btn-quiet" onClick={() => setPendingPlans(null)}>Cancel</button>
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </>
+      ) : (
+      <>
       <div className="av-top-section">
       <Section
         heading={`On Court (${onCourtPlayers.length} / ${MAX_ON_COURT})`}
@@ -2476,7 +2674,6 @@ export default function App() {
           }}
         >
           {(["set1", "set2", "set3", "set4", "set5", "match"] as SetView[]).map((sv: SetView) => {
-            const c = SET_COLORS[sv];
             const active = activeView === sv;
             return (
               <button
@@ -2486,8 +2683,8 @@ export default function App() {
                 style={{
                   minHeight: 40,
                   borderRadius: 8,
-                  border: `2px solid ${c}`,
-                  background: active ? c : `${c}22`,
+                  border: `2px solid ${active ? club.primaryColor : club.secondaryColor}`,
+                  background: active ? club.primaryColor : `${club.secondaryColor}22`,
                   color: active ? "#FFFFFF" : theme.text.primary,
                   fontWeight: active ? 800 : 600,
                   fontSize: 13,
@@ -2496,7 +2693,7 @@ export default function App() {
                   whiteSpace: "nowrap",
                   overflow: "hidden",
                   textOverflow: "ellipsis",
-                  boxShadow: active ? `0 0 0 2px ${c}55` : "none",
+                  boxShadow: active ? `0 0 0 2px ${club.primaryColor}55` : "none",
                 }}
               >
                 {sv === "match" ? "Match Total" : `S-${sv.slice(3)}`}
@@ -3061,7 +3258,7 @@ export default function App() {
               color: "#111111",
             }}
           >
-            Impact Stats — Box Score
+            {matchLabel}
           </div>
           <div
             style={{
@@ -3506,6 +3703,55 @@ export default function App() {
             );
           })()
         : null}
+      {subOutPlayer ? (
+        <div className="av-modal-back" role="presentation" onClick={() => setSubOutModalId(null)}>
+          <div
+            className="av-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="sub-out-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id="sub-out-title">Choose a sub</h2>
+            <p>Sub out {playerTag(subOutPlayer)}. Pick who comes in.</p>
+            <ul className="sub-list">
+              {benchPlayers.map((benchPlayer: Player) => (
+                <li key={benchPlayer.id}>
+                  <span>#{benchPlayer.number} {benchPlayer.name}</span>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      performSwap(subOutPlayer.id, benchPlayer.id);
+                      setSubOutModalId(null);
+                    }}
+                  >
+                    Sub In
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <div className="av-sheet-actions">
+              <button
+                type="button"
+                className="btn btn-quiet"
+                onClick={() => {
+                  setSubbingInId(null);
+                  setSubbingOutId(subOutPlayer.id);
+                  setSubOutModalId(null);
+                }}
+              >
+                Just Sub Out
+              </button>
+              <button type="button" className="btn btn-quiet" onClick={() => setSubOutModalId(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      </>
+      )}
     </Page>
   );
 }
