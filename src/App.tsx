@@ -423,14 +423,88 @@ const VOICE_LABELS: Record<StatKey, string> = {
 const VOICE_NICKNAMES: Record<string, string[]> = {
   p1: ["mikey", "mikaela", "rae", "ray", "kaela"],
   p2: ["samya", "somya"],
-  p3: ["chloe", "khloe"],
+  p3: [
+    "chloe",
+    "khloe",
+    "cloe",
+    "kloe",
+    "chloey",
+    "cloey",
+    "khloey",
+    "kloey",
+    "chloie",
+    "khloie",
+    "chlo",
+  ],
   p5: ["brenna", "brena", "mcbride"],
   p8: ["layla", "leila"],
-  p10: ["karine", "corinne", "carine"],
+  p10: [
+    "carine",
+    "karine",
+    "corinne",
+    "corine",
+    "karen",
+    "karin",
+    "caren",
+    "carin",
+    "caryn",
+    "karyn",
+    "carina",
+    "karina",
+  ],
   p21: ["maddie", "madison"],
   p22: ["casey", "kaci", "kc"],
   p77: ["natalie", "talia"],
 };
+
+// Shared speech-to-text spellings, matched from a player's normalized name token
+// so custom roster ids still pick up the same aliases as p3 / p10.
+const VOICE_PRONUNCIATION_GROUPS: string[][] = [VOICE_NICKNAMES.p3, VOICE_NICKNAMES.p10];
+
+const VOICE_RESERVED_WORDS = new Set<string>([
+  "serve",
+  "receive",
+  "received",
+  "reception",
+  "pass",
+  "sr",
+  "block",
+  "blocks",
+  "blk",
+  "plus",
+  "minus",
+  "negative",
+  "kill",
+  "kills",
+  "attack",
+  "dig",
+  "digs",
+  "assist",
+  "assists",
+  "ace",
+  "aces",
+  "in",
+  "play",
+  "inplay",
+  "number",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "eight",
+  "ten",
+  "zero",
+  "won",
+  "to",
+  "too",
+  "for",
+  "s",
+  "r",
+  "e",
+  "error",
+]);
 
 const VOICE_NUMBER_WORDS: Record<string, string> = {
   one: "1",
@@ -590,8 +664,30 @@ function foldErrorAliases(words: string[]): string[] {
   return out;
 }
 
+function foldDiacritics(raw: string): string {
+  return raw.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+function voiceNameTokens(name: string): string[] {
+  return foldDiacritics(name)
+    .toLowerCase()
+    .replace(/['\u2019`]/g, "")
+    .split(/[^a-z0-9]+/)
+    .filter((w: string) => w.length > 0);
+}
+
+function pronunciationAliasesFor(token: string): string[] {
+  const group = VOICE_PRONUNCIATION_GROUPS.find((aliases) => aliases.indexOf(token) !== -1);
+  return group ?? [];
+}
+
+function isReservedVoiceAlias(token: string): boolean {
+  if (VOICE_RESERVED_WORDS.has(token)) return true;
+  return ERROR_ALIAS_PHRASES.some((phrase) => phrase.indexOf(token) !== -1);
+}
+
 function normalizeSpeech(raw: string): string[] {
-  let t = raw
+  let t = foldDiacritics(raw)
     .toLowerCase()
     .replace(/['\u2019`]/g, "")
     .replace(/\+\s*(?=\d)/g, " plus ")
@@ -663,12 +759,14 @@ function voiceAliases(p: Player): string[] {
   const add = (w: string) => {
     if (w.length >= 2 && set.indexOf(w) === -1) set.push(w);
   };
-  p.name
-    .toLowerCase()
-    .replace(/['\u2019`]/g, "")
-    .split(/[^a-z0-9]+/)
-    .forEach(add);
+  const tokens = voiceNameTokens(p.name);
+  tokens.forEach(add);
   (VOICE_NICKNAMES[p.id] ?? []).forEach(add);
+  for (const token of tokens) {
+    for (const alias of pronunciationAliasesFor(token)) {
+      if (!isReservedVoiceAlias(alias)) add(alias);
+    }
+  }
   return set;
 }
 
