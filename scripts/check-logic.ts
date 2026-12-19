@@ -252,6 +252,37 @@ assert.deepEqual(heard("Maddie dig"), ["p21:digs"]);
 assert.deepEqual(heard("ace Natalia"), ["p77:aces"]);
 assert.deepEqual(heard("Mikey kill Khloe dig"), ["p1:kills", "p3:digs"]);
 assert.deepEqual(heard("noise"), []);
+assert.deepEqual(heard("Chloe kill"), ["p3:kills"]);
+assert.deepEqual(heard("Chlo\u00e9 dig"), ["p3:digs"]);
+assert.deepEqual(heard("Cloe ace"), ["p3:aces"]);
+assert.deepEqual(heard("Chloey block"), ["p3:blocks"]);
+assert.deepEqual(heard("Kloe serve in"), ["p3:serveInPlay"]);
+assert.deepEqual(heard("Karen dig"), ["p10:digs"]);
+assert.deepEqual(heard("Karen serve error"), ["p10:serveErrors"]);
+assert.deepEqual(heard("Karin kill"), ["p10:kills"]);
+assert.deepEqual(heard("Caryn ace"), ["p10:aces"]);
+assert.deepEqual(heard("Corine block"), ["p10:blocks"]);
+assert.deepEqual(heard("Carine kill"), ["p10:kills"]);
+
+const customKhloe = { id: "custom-khloe", number: "99", name: "Khloe", onCourt: true };
+const customCarine = { id: "custom-carine", number: "98", name: "Carine", onCourt: true };
+const customRoster = [customKhloe, customCarine];
+assert.deepEqual(
+  parseVoice("Chloe kill", customRoster).map((hit) => `${hit.player.id}:${hit.key}`),
+  ["custom-khloe:kills"]
+);
+assert.deepEqual(
+  parseVoice("Chlo\u00e9 dig", customRoster).map((hit) => `${hit.player.id}:${hit.key}`),
+  ["custom-khloe:digs"]
+);
+assert.deepEqual(
+  parseVoice("Karen ace", customRoster).map((hit) => `${hit.player.id}:${hit.key}`),
+  ["custom-carine:aces"]
+);
+assert.deepEqual(
+  parseVoice("Karen serve error", customRoster).map((hit) => `${hit.player.id}:${hit.key}`),
+  ["custom-carine:serveErrors"]
+);
 
 const applied = applyCallsToStats(
   {
@@ -423,6 +454,52 @@ for (const nicknames of Object.values(VOICE_NICKNAMES)) {
 }
 for (const phrase of ERROR_ALIAS_PHRASES) {
   for (const token of phrase) assert.equal(reserved.has(token), false, token);
+}
+const statWords = new Set<string>([
+  "serve",
+  "receive",
+  "received",
+  "reception",
+  "pass",
+  "sr",
+  "block",
+  "blocks",
+  "blk",
+  "plus",
+  "minus",
+  "negative",
+  "kill",
+  "kills",
+  "attack",
+  "dig",
+  "digs",
+  "assist",
+  "assists",
+  "ace",
+  "aces",
+  "in",
+  "play",
+  "inplay",
+  "number",
+  "error",
+  "errors",
+]);
+const aliasOwners = new Map<string, string>();
+for (const player of DEFAULT_PLAYERS) {
+  const tokens = [
+    ...player.name
+      .toLowerCase()
+      .replace(/['\u2019`]/g, "")
+      .split(/[^a-z0-9]+/)
+      .filter((token) => token.length >= 2),
+    ...(VOICE_NICKNAMES[player.id] ?? []),
+  ];
+  for (const token of tokens) {
+    const owner = aliasOwners.get(token);
+    assert.equal(owner === undefined || owner === player.id, true, token);
+    aliasOwners.set(token, player.id);
+    assert.equal(statWords.has(token), false, token);
+  }
 }
 assert.deepEqual(
   heard("Mikaela serve receive three. Number four kill. Bailey block plus one. Khloe ace."),
