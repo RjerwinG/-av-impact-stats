@@ -211,18 +211,101 @@ const DEFAULT_PLAYERS: Player[] = [
   { id: "p77", number: "77", name: "Natalia Serrano", onCourt: false },
 ];
 
+type SetScore = { home: number; away: number };
+type ScoresBySet = Record<SetId, SetScore>;
+
+const EMPTY_SET_SCORE: SetScore = { home: 0, away: 0 };
+
+function createEmptyScores(): ScoresBySet {
+  return {
+    set1: { ...EMPTY_SET_SCORE },
+    set2: { ...EMPTY_SET_SCORE },
+    set3: { ...EMPTY_SET_SCORE },
+    set4: { ...EMPTY_SET_SCORE },
+    set5: { ...EMPTY_SET_SCORE },
+  };
+}
+
+function sanitizeScoreNumber(raw: unknown): number {
+  if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) return Math.floor(raw);
+  return 0;
+}
+
+function sanitizeScores(raw: unknown): ScoresBySet {
+  const next = createEmptyScores();
+  if (!raw || typeof raw !== "object") return next;
+  const rec = raw as Record<string, unknown>;
+  for (const sid of SET_IDS) {
+    const value = rec[sid];
+    if (!value || typeof value !== "object") continue;
+    const setScore = value as Record<string, unknown>;
+    next[sid] = {
+      home: sanitizeScoreNumber(setScore.home),
+      away: sanitizeScoreNumber(setScore.away),
+    };
+  }
+  return next;
+}
+
+function bumpSetScore(
+  scores: ScoresBySet,
+  setId: SetId,
+  side: "home" | "away",
+  delta: number
+): ScoresBySet {
+  const current = scores[setId] ?? EMPTY_SET_SCORE;
+  const nextValue = Math.max(0, current[side] + delta);
+  if (nextValue === current[side]) return scores;
+  return {
+    ...scores,
+    [setId]: { ...current, [side]: nextValue },
+  };
+}
+
+function setsWon(scores: ScoresBySet): SetScore {
+  const won = { home: 0, away: 0 };
+  for (const sid of SET_IDS) {
+    const setScore = scores[sid] ?? EMPTY_SET_SCORE;
+    if (setScore.home <= 0 && setScore.away <= 0) continue;
+    if (setScore.home > setScore.away) won.home += 1;
+    else if (setScore.away > setScore.home) won.away += 1;
+  }
+  return won;
+}
+
+function hasRecordedScore(scores: ScoresBySet): boolean {
+  return SET_IDS.some((sid) => {
+    const setScore = scores[sid];
+    return Boolean(setScore && (setScore.home > 0 || setScore.away > 0));
+  });
+}
+
+function formatMatchScoreLine(scores: ScoresBySet): string {
+  const won = setsWon(scores);
+  const parts = [`Sets ${won.home}\u2013${won.away}`];
+  for (const sid of SET_IDS) {
+    const setScore = scores[sid] ?? EMPTY_SET_SCORE;
+    if (setScore.home <= 0 && setScore.away <= 0) continue;
+    parts.push(`${SET_LABELS[sid]} ${setScore.home}\u2013${setScore.away}`);
+  }
+  return parts.join(" \u00b7 ");
+}
+
 function resetSheet(
   stats: StatsBySet,
   history: HistoryEntry[],
-  view: SetView
-): { stats: StatsBySet; history: HistoryEntry[]; swearCount: 0 } {
+  view: SetView,
+  scores: ScoresBySet = createEmptyScores()
+): { stats: StatsBySet; history: HistoryEntry[]; swearCount: 0; scores: ScoresBySet } {
+  const currentScores = sanitizeScores(scores);
   if (view === "match") {
-    return { stats: createEmptyStats(), history: [], swearCount: 0 };
+    return { stats: createEmptyStats(), history: [], swearCount: 0, scores: createEmptyScores() };
   }
   return {
     stats: { ...stats, [view]: {} },
     history: history.filter((entry) => entry.setId !== view),
     swearCount: 0,
+    scores: { ...currentScores, [view]: { home: 0, away: 0 } },
   };
 }
 
@@ -1030,6 +1113,86 @@ function parseVoice(text: string, players: Player[]): VoiceHit[] {
   return hits;
 }
 
+function ScoreboardHeading({
+  homeName,
+  awayName,
+  home,
+  away,
+  editable,
+  scoreKind,
+  onBump,
+}: {
+  homeName: string;
+  awayName: string;
+  home: number;
+  away: number;
+  editable: boolean;
+  scoreKind?: string;
+  onBump?: (side: "home" | "away", delta: number) => void;
+}) {
+  return (
+    <span className={`av-scoreboard${editable ? "" : " av-scoreboard-match"}`} role="group" aria-label={`${homeName} versus ${awayName} score`}>
+      <span className="av-score-name av-score-home-name" title={homeName}>
+        {homeName}
+      </span>
+      <span className="av-score-side av-score-home">
+        {editable ? (
+          <button
+            type="button"
+            className="av-score-btn"
+            aria-label={`Decrease ${homeName} score`}
+            disabled={home <= 0}
+            onClick={() => onBump?.("home", -1)}
+          >
+            {"\u2212"}
+          </button>
+        ) : null}
+        <strong className="av-score-value">{home}</strong>
+        {editable ? (
+          <button
+            type="button"
+            className="av-score-btn"
+            aria-label={`Increase ${homeName} score`}
+            onClick={() => onBump?.("home", 1)}
+          >
+            +
+          </button>
+        ) : null}
+      </span>
+      <span className="av-score-mid">
+        {scoreKind ? <span className="av-score-kind">{scoreKind}</span> : "vs"}
+      </span>
+      <span className="av-score-side av-score-away">
+        {editable ? (
+          <button
+            type="button"
+            className="av-score-btn"
+            aria-label={`Decrease ${awayName} score`}
+            disabled={away <= 0}
+            onClick={() => onBump?.("away", -1)}
+          >
+            {"\u2212"}
+          </button>
+        ) : null}
+        <strong className="av-score-value">{away}</strong>
+        {editable ? (
+          <button
+            type="button"
+            className="av-score-btn"
+            aria-label={`Increase ${awayName} score`}
+            onClick={() => onBump?.("away", 1)}
+          >
+            +
+          </button>
+        ) : null}
+      </span>
+      <span className="av-score-name av-score-away-name" title={awayName}>
+        {awayName}
+      </span>
+    </span>
+  );
+}
+
 export default function App() {
   const theme = useGrokTheme();
 
@@ -1066,6 +1229,7 @@ export default function App() {
     const saved = SAVED?.swearCount;
     return typeof saved === "number" && Number.isFinite(saved) && saved > 0 ? Math.floor(saved) : 0;
   });
+  const [scores, setScores] = useState<ScoresBySet>(() => sanitizeScores(SAVED?.scores));
   const [swearMenu, setSwearMenu] = useState<{ top: number; left: number } | null>(null);
   const [club, setClub] = useState<ClubProfile>(() =>
     loadClub(typeof window === "undefined" ? null : window.localStorage)
@@ -1101,12 +1265,12 @@ export default function App() {
     try {
       window.localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ matchLabel, activeView, players, stats, history, swearCount })
+        JSON.stringify({ matchLabel, activeView, players, stats, history, swearCount, scores })
       );
     } catch {
       // storage unavailable; nothing to do
     }
-  }, [matchLabel, activeView, players, stats, history, swearCount]);
+  }, [matchLabel, activeView, players, stats, history, swearCount, scores]);
 
   useEffect(() => {
     saveClub(typeof window === "undefined" ? null : window.localStorage, club);
@@ -1650,6 +1814,7 @@ export default function App() {
     matchLabel?: string;
     activeView?: SetView;
     players?: Player[];
+    scores?: ScoresBySet;
   }) => {
     try {
       window.localStorage.setItem(
@@ -1661,6 +1826,7 @@ export default function App() {
           stats: next.stats,
           history: next.history,
           swearCount: next.swearCount,
+          scores: next.scores ?? scores,
         })
       );
     } catch {
@@ -1669,11 +1835,17 @@ export default function App() {
   };
 
   const resetCurrentSet = () => {
-    const next = resetSheet(stats, history, activeView);
+    const next = resetSheet(stats, history, activeView, scores);
     setStats(next.stats);
     setHistory(next.history);
     setSwearCount(next.swearCount);
+    setScores(next.scores);
     persistGame(next);
+  };
+
+  const bumpScore = (side: "home" | "away", delta: number) => {
+    if (activeView === "match") return;
+    setScores((prev) => bumpSetScore(prev, activeView, side, delta));
   };
 
   const performSwap = (outId: string, inId: string) => {
@@ -1834,7 +2006,7 @@ export default function App() {
     try {
       window.localStorage.setItem(
         IMPORT_BACKUP_KEY,
-        JSON.stringify({ matchLabel, activeView, players, stats, history, swearCount })
+        JSON.stringify({ matchLabel, activeView, players, stats, history, swearCount, scores })
       );
       setHasImportBackup(true);
     } catch {
@@ -1915,11 +2087,13 @@ export default function App() {
         typeof saved.swearCount === "number" && Number.isFinite(saved.swearCount) && saved.swearCount >= 0
           ? Math.floor(saved.swearCount)
           : swearCount;
+      const restoredScores = saved.scores !== undefined ? sanitizeScores(saved.scores) : scores;
       const restoredLabel = typeof saved.matchLabel === "string" ? saved.matchLabel : matchLabel;
       const restoredView = typeof saved.activeView === "string" ? (saved.activeView as SetView) : activeView;
       const restoredPlayers = Array.isArray(saved.players) ? (saved.players as Player[]) : players;
       setHistory(restoredHistory);
       setSwearCount(restoredTally);
+      setScores(restoredScores);
       persistGame({
         stats: restoredStats,
         history: restoredHistory,
@@ -1927,6 +2101,7 @@ export default function App() {
         matchLabel: restoredLabel,
         activeView: restoredView,
         players: restoredPlayers,
+        scores: restoredScores,
       });
       window.localStorage.removeItem(IMPORT_BACKUP_KEY);
       setHasImportBackup(false);
@@ -2133,7 +2308,7 @@ export default function App() {
     try {
       window.localStorage.setItem(
         IMPORT_BACKUP_KEY,
-        JSON.stringify({ matchLabel, activeView, players, stats, history, swearCount })
+        JSON.stringify({ matchLabel, activeView, players, stats, history, swearCount, scores })
       );
       setHasImportBackup(true);
     } catch {
@@ -2419,6 +2594,8 @@ export default function App() {
     const matchTotals = sumLines(players.map((p: Player) => getPlayerLineForView(p.id, "match")));
     const matchTa = totalAttempts(matchTotals);
     const opponent = opponentFromLabel(matchLabel, club.clubName);
+    const summaryScore = `Kills ${matchTotals.kills} \u00b7 Hit % ${formatHitPct(matchTotals.kills, matchTotals.errors, matchTa)} \u00b7 Digs ${matchTotals.digs} \u00b7 Aces ${matchTotals.aces}`;
+    const pdfScore = hasRecordedScore(scores) ? `${formatMatchScoreLine(scores)} \u00b7 ${summaryScore}` : summaryScore;
     const connectionTable = (title: string, view: SetView): PdfTable | null => {
       const rows = volleyballConnections(history, view).map((item) => [
         `${connectionPlayerLabel(item.fromId, players, history)} -> ${connectionPlayerLabel(item.toId, players, history)}`,
@@ -2436,7 +2613,7 @@ export default function App() {
       sportLabel: "Volleyball",
       clubName: club.clubName,
       opponent,
-      score: `Kills ${matchTotals.kills} \u00b7 Hit % ${formatHitPct(matchTotals.kills, matchTotals.errors, matchTa)} \u00b7 Digs ${matchTotals.digs} \u00b7 Aces ${matchTotals.aces}`,
+      score: pdfScore,
       primaryColor: club.primaryColor,
       secondaryColor: club.secondaryColor,
       tables: [
@@ -2724,6 +2901,22 @@ export default function App() {
             font-size: 14px !important;
             margin: 0 !important;
           }
+          .av-top-section h2 .av-scoreboard {
+            gap: 4px !important;
+            font-size: 12px !important;
+          }
+          .av-top-section h2 .av-score-btn {
+            min-width: 22px !important;
+            min-height: 22px !important;
+            font-size: 13px !important;
+          }
+          .av-top-section h2 .av-score-value {
+            min-width: 1.1em !important;
+            font-size: 14px !important;
+          }
+          .av-top-section h2 .av-score-name {
+            font-size: 11px !important;
+          }
           .av-board-row > div:first-child div {
             font-size: 10px !important;
           }
@@ -2774,7 +2967,17 @@ export default function App() {
       <>
       <div className="av-top-section">
       <Section
-        heading={`On Court (${onCourtPlayers.length} / ${MAX_ON_COURT})`}
+        heading={
+          <ScoreboardHeading
+            homeName={club.clubName.trim() || "My Team"}
+            awayName={opponentFromLabel(matchLabel, club.clubName) || "Opponent"}
+            home={isMatchView ? setsWon(scores).home : scores[activeView as SetId].home}
+            away={isMatchView ? setsWon(scores).away : scores[activeView as SetId].away}
+            editable={!isMatchView}
+            scoreKind={isMatchView ? "Sets" : undefined}
+            onBump={bumpScore}
+          />
+        }
         caption={
           subbingInPlayer
             ? `Subbing in ${playerTag(subbingInPlayer)} — tap Replace on the on-court player coming out.`
@@ -3945,6 +4148,12 @@ export {
   parseVoice,
   volleyballConnections,
   resetSheet,
+  sanitizeScores,
+  createEmptyScores,
+  bumpSetScore,
+  setsWon,
+  hasRecordedScore,
+  formatMatchScoreLine,
   applyCallsToStats,
   voiceReceivePrompt,
   voiceNeedNumber,

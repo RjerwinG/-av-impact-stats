@@ -21,6 +21,12 @@ import {
   receivePoints,
   sanitizeHistory,
   sanitizeLine,
+  sanitizeScores,
+  createEmptyScores,
+  bumpSetScore,
+  setsWon,
+  hasRecordedScore,
+  formatMatchScoreLine,
   totalAttempts,
   voiceHeardLine,
   voiceNeedNumber,
@@ -531,6 +537,71 @@ const matchReset = resetSheet(sheet, sheetHistory, "match");
 assert.equal(matchReset.stats.set1.p1, undefined);
 assert.equal(matchReset.stats.set2.p4, undefined);
 assert.deepEqual(matchReset.history, []);
+
+const emptyScores = createEmptyScores();
+assert.deepEqual(sanitizeScores(null), emptyScores);
+assert.deepEqual(sanitizeScores(undefined), emptyScores);
+assert.deepEqual(sanitizeScores("nope"), emptyScores);
+assert.deepEqual(
+  sanitizeScores({
+    set1: { home: 25, away: 20 },
+    set2: { home: -3, away: 18.9 },
+    set3: { home: "12", away: Number.NaN },
+    extra: { home: 9, away: 9 },
+  }),
+  {
+    set1: { home: 25, away: 20 },
+    set2: { home: 0, away: 18 },
+    set3: { home: 0, away: 0 },
+    set4: { home: 0, away: 0 },
+    set5: { home: 0, away: 0 },
+  }
+);
+assert.equal(hasRecordedScore(emptyScores), false);
+assert.equal(hasRecordedScore(sanitizeScores({ set4: { home: 0, away: 1 } })), true);
+
+let liveScores = createEmptyScores();
+liveScores = bumpSetScore(liveScores, "set1", "home", 1);
+liveScores = bumpSetScore(liveScores, "set1", "home", 1);
+liveScores = bumpSetScore(liveScores, "set1", "away", 1);
+liveScores = bumpSetScore(liveScores, "set2", "away", 1);
+assert.deepEqual(liveScores.set1, { home: 2, away: 1 });
+assert.deepEqual(liveScores.set2, { home: 0, away: 1 });
+assert.deepEqual(liveScores.set3, { home: 0, away: 0 });
+liveScores = bumpSetScore(liveScores, "set1", "away", -1);
+assert.deepEqual(liveScores.set1, { home: 2, away: 0 });
+liveScores = bumpSetScore(liveScores, "set1", "away", -1);
+assert.deepEqual(liveScores.set1, { home: 2, away: 0 });
+assert.deepEqual(setsWon(sanitizeScores({
+  set1: { home: 25, away: 20 },
+  set2: { home: 23, away: 25 },
+  set3: { home: 15, away: 15 },
+  set4: { home: 0, away: 0 },
+  set5: { home: 8, away: 6 },
+})), { home: 2, away: 1 });
+assert.equal(
+  formatMatchScoreLine(sanitizeScores({
+    set1: { home: 25, away: 20 },
+    set2: { home: 23, away: 25 },
+  })),
+  "Sets 1\u20131 \u00b7 Set 1 25\u201320 \u00b7 Set 2 23\u201325"
+);
+
+const scoredSheet = sanitizeScores({
+  set1: { home: 12, away: 9 },
+  set2: { home: 4, away: 7 },
+  set3: { home: 1, away: 0 },
+  set4: { home: 0, away: 0 },
+  set5: { home: 0, away: 0 },
+});
+const setScoreReset = resetSheet(sheet, sheetHistory, "set1", scoredSheet);
+assert.deepEqual(setScoreReset.scores.set1, { home: 0, away: 0 });
+assert.deepEqual(setScoreReset.scores.set2, { home: 4, away: 7 });
+assert.deepEqual(setScoreReset.scores.set3, { home: 1, away: 0 });
+assert.equal(setScoreReset.stats.set2.p4.assists, 1);
+const matchScoreReset = resetSheet(sheet, sheetHistory, "match", scoredSheet);
+assert.deepEqual(matchScoreReset.scores, emptyScores);
+assert.equal(matchScoreReset.stats.set1.p1, undefined);
 
 assert.equal(countSwears("f*** that"), 1);
 assert.equal(countSwears("s***"), 1);
