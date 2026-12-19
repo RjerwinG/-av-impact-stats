@@ -249,15 +249,18 @@ h1::before {
 .section h2:has(.av-scoreboard) {
   display: flex;
   align-items: center;
+  justify-content: center;
   min-width: 0;
 }
 
 .av-scoreboard {
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 8px;
   min-width: 0;
   width: 100%;
+  max-width: 100%;
   flex-wrap: nowrap;
 }
 
@@ -273,15 +276,19 @@ h1::before {
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
-  flex: 1 1 0;
+  flex: 0 1 auto;
+  max-width: min(12rem, 34vw);
   font-weight: 800;
   font-size: 0.92rem;
 }
 
-.av-score-home-name { color: var(--club-primary, #e36a12); }
+.av-score-home-name {
+  color: var(--club-primary, #e36a12);
+  text-align: right;
+}
 .av-score-away-name {
   color: var(--club-secondary, #10243f);
-  text-align: right;
+  text-align: left;
 }
 
 .av-score-value {
@@ -333,9 +340,6 @@ h1::before {
 .av-score-away .av-score-btn {
   border-color: color-mix(in srgb, var(--club-secondary, #10243f) 45%, var(--border-default));
 }
-
-.av-scoreboard-match .av-score-home { margin-left: auto; }
-.av-scoreboard-match .av-score-away { margin-right: auto; }
 
 .av-score-btn:disabled {
   opacity: 0.4;
@@ -817,26 +821,45 @@ h1::before {
 @media (max-width: 420px) {
   .av-scoreboard {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, max-content) auto minmax(0, max-content);
     grid-template-areas:
       "home-name mid away-name"
       "home-score mid away-score";
-    column-gap: 6px;
+    justify-content: center;
+    column-gap: 8px;
     row-gap: 2px;
     align-items: center;
+    width: 100%;
   }
-  .av-score-home-name { grid-area: home-name; }
-  .av-score-away-name { grid-area: away-name; }
-  .av-score-home { grid-area: home-score; justify-content: flex-start; }
-  .av-score-away { grid-area: away-score; justify-content: flex-end; }
-  .av-score-mid { grid-area: mid; }
+  .av-score-home-name {
+    grid-area: home-name;
+    justify-self: end;
+    text-align: right;
+  }
+  .av-score-away-name {
+    grid-area: away-name;
+    justify-self: start;
+    text-align: left;
+  }
+  .av-score-home {
+    grid-area: home-score;
+    justify-self: end;
+    justify-content: flex-end;
+  }
+  .av-score-away {
+    grid-area: away-score;
+    justify-self: start;
+    justify-content: flex-start;
+  }
+  .av-score-mid { grid-area: mid; justify-self: center; }
   .av-scoreboard-match {
     grid-template-areas: "home-name home-score mid away-score away-name";
-    grid-template-columns: minmax(0, 1fr) auto auto auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, max-content) auto auto auto minmax(0, max-content);
   }
-  .av-scoreboard-match .av-score-home,
-  .av-scoreboard-match .av-score-away { margin: 0; }
-  .av-score-name { font-size: 0.86rem; }
+  .av-score-name {
+    font-size: 0.86rem;
+    max-width: min(9.5rem, 38vw);
+  }
   .av-score-btn { min-width: 28px; min-height: 28px; }
   .av-score-value { font-size: 1.1rem; }
 }
@@ -873,8 +896,8 @@ h1::before {
 @media (orientation: landscape) and (max-width: 1100px) and (max-height: 500px) {
   .page { padding: 1px 3px 4px; }
   .section { padding: 2px 3px 3px; margin-bottom: 0; }
-  .av-scoreboard { gap: 4px; }
-  .av-score-name { font-size: 11px; }
+  .av-scoreboard { gap: 6px; }
+  .av-score-name { font-size: 11px; max-width: min(9rem, 22vw); }
   .av-score-value { font-size: 14px; min-width: 1.1em; }
   .av-score-btn { min-width: 22px; min-height: 22px; border-radius: 6px; font-size: 13px; }
   .av-score-kind { padding: 0 5px; font-size: 10px; }
