@@ -5,6 +5,7 @@ export interface PdfTable {
   title: string;
   columns: string[];
   rows: string[][];
+  emphasizeLastRow?: boolean;
 }
 
 export interface PdfRequest {
@@ -126,7 +127,7 @@ export function buildStatPdf(request: PdfRequest): jsPDF {
       alternateRowStyles: { fillColor: [243, 246, 248] },
       didParseCell: (data) => {
         const last = table.rows.length - 1;
-        if (data.section === "body" && data.row.index === last) {
+        if (table.emphasizeLastRow !== false && data.section === "body" && data.row.index === last) {
           data.cell.styles.fontStyle = "bold";
           data.cell.styles.fillColor = [232, 238, 243];
         }

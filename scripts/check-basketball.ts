@@ -7,6 +7,7 @@ import {
   SECONDARY_STATS,
   applyOpponent,
   applyStat,
+  assistConnections,
   clearedSheet,
   freshState,
   fromJson,
@@ -163,5 +164,63 @@ assert.ok(raw.includes("Impact Stats"));
 assert.ok(raw.includes("Home Club"));
 assert.ok(raw.includes("Score  8 - 1"));
 assert.ok(raw.includes("Alex"));
+
+const passer: BbPlayer = { id: "b4", number: "4", name: "Bailey", position: "G", onCourt: true };
+const scorer: BbPlayer = { id: "b3", number: "3", name: "Khloe", position: "F", onCourt: true };
+let linked = freshState();
+linked = { ...linked, players: [passer, scorer] };
+linked = applyStat(linked, passer, "ast");
+linked = applyStat(linked, scorer, "fg2m");
+assert.deepEqual(assistConnections(linked.history, "q1"), [
+  { fromId: "b4", toId: "b3", count: 1, twoMade: 1, threeMade: 0 },
+]);
+linked = applyStat(linked, passer, "ast");
+linked = applyStat(linked, scorer, "fg3m");
+assert.deepEqual(assistConnections(linked.history, "game"), [
+  { fromId: "b4", toId: "b3", count: 2, twoMade: 1, threeMade: 1 },
+]);
+linked = undoState(linked);
+assert.deepEqual(assistConnections(linked.history, "q1"), [
+  { fromId: "b4", toId: "b3", count: 1, twoMade: 1, threeMade: 0 },
+]);
+linked = applyStat(linked, scorer, "fg3m");
+linked = { ...linked, period: "q2" };
+linked = applyStat(linked, passer, "ast");
+linked = applyStat(linked, scorer, "fg2m");
+assert.equal(assistConnections(linked.history, "q1")[0]?.count, 2);
+assert.equal(assistConnections(linked.history, "q2")[0]?.count, 1);
+assert.equal(assistConnections(linked.history, "game")[0]?.count, 3);
+const samePlayer = applyStat(applyStat({ ...freshState(), players: [passer] }, passer, "ast"), passer, "fg2m");
+assert.equal(assistConnections(samePlayer.history, "game").length, 0);
+const broken = applyStat(applyStat(applyStat({ ...freshState(), players: [passer, scorer] }, passer, "ast"), scorer, "reb"), scorer, "fg2m");
+assert.equal(assistConnections(broken.history, "q1").length, 0);
+const crossed = applyStat({ ...applyStat({ ...freshState(), players: [passer, scorer], period: "q1" }, passer, "ast"), period: "q2" }, scorer, "fg2m");
+assert.equal(assistConnections(crossed.history, "game").length, 0);
+const resetQ2 = resetView({ ...linked, period: "q2" });
+assert.equal(assistConnections(resetQ2.history, "q2").length, 0);
+assert.equal(assistConnections(resetQ2.history, "q1")[0]?.count, 2);
+assert.equal(assistConnections(resetView({ ...linked, period: "game" }).history, "game").length, 0);
+
+const connectionPdf = buildStatPdf({
+  filename: "impact-stats-basketball-north.pdf",
+  sportLabel: "Basketball",
+  clubName: "Home Club",
+  opponent: "North",
+  score: "8 - 1",
+  primaryColor: "#E36A12",
+  secondaryColor: "#10243F",
+  tables: [
+    { title: "Game box score", columns: ["Player", "PTS"], rows: [["Alex", "8"], ["Team Total", "8"]] },
+    {
+      title: "Assist Connections",
+      columns: ["Passer -> Scorer", "2PT", "3PT", "Total"],
+      rows: [["#4 Bailey -> #3 Khloe", "1", "1", "2"]],
+      emphasizeLastRow: false,
+    },
+  ],
+});
+const connectionRaw = Buffer.from(connectionPdf.output("arraybuffer")).toString("latin1");
+assert.ok(connectionRaw.includes("Assist Connections"));
+assert.ok(connectionRaw.includes("#4 Bailey"));
 
 console.log("basketball checks passed");

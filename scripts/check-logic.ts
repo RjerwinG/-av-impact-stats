@@ -15,6 +15,7 @@ import {
   VOICE_NICKNAMES,
   applyCallsToStats,
   parseVoice,
+  volleyballConnections,
   resetSheet,
   receiveAttempts,
   receivePoints,
@@ -545,5 +546,55 @@ assert.equal(countSwears("assisting"), 0);
 assert.equal(countSwears("assessment"), 0);
 assert.deepEqual(heard("what the hell"), []);
 assert.deepEqual(heard("f*** that"), []);
+
+const connectionHistory = [
+  { setId: "set1" as const, playerId: "p4", stat: "assists" as const, playerLabel: "#4 Bailey Lewis" },
+  { setId: "set1" as const, playerId: "p3", stat: "kills" as const, playerLabel: "#3 Khloe Holeman" },
+  { setId: "set1" as const, playerId: "p4", stat: "assists" as const, playerLabel: "#4 Bailey Lewis" },
+  { setId: "set1" as const, playerId: "p4", stat: "kills" as const, playerLabel: "#4 Bailey Lewis" },
+  { setId: "set1" as const, playerId: "p1", stat: "assists" as const, playerLabel: "#1 Mikaela Rae Garcia" },
+  { setId: "set2" as const, playerId: "p3", stat: "kills" as const, playerLabel: "#3 Khloe Holeman" },
+  { setId: "set2" as const, playerId: "p4", stat: "assists" as const, playerLabel: "#4 Bailey Lewis" },
+  { setId: "set2" as const, playerId: "p5", stat: "digs" as const, playerLabel: "#5 Brenna McBryde" },
+  { setId: "set2" as const, playerId: "p3", stat: "kills" as const, playerLabel: "#3 Khloe Holeman" },
+  { setId: "set2" as const, playerId: "p1", stat: "assists" as const, playerLabel: "#1 Mikaela Rae Garcia" },
+  { setId: "set2" as const, playerId: "p3", stat: "kills" as const, playerLabel: "#3 Khloe Holeman" },
+];
+assert.deepEqual(volleyballConnections(connectionHistory, "set1"), [
+  { fromId: "p4", toId: "p3", count: 1, twoMade: 0, threeMade: 0 },
+]);
+assert.deepEqual(volleyballConnections(connectionHistory, "set2"), [
+  { fromId: "p1", toId: "p3", count: 1, twoMade: 0, threeMade: 0 },
+]);
+assert.deepEqual(
+  volleyballConnections(connectionHistory, "match").map((item) => `${item.fromId}>${item.toId}:${item.count}`),
+  ["p1>p3:1", "p4>p3:1"]
+);
+assert.equal(volleyballConnections(connectionHistory.slice(0, 1), "match").length, 0);
+assert.equal(volleyballConnections(connectionHistory.slice(0, 2), "set1")[0]?.count, 1);
+const undoneKill = volleyballConnections(connectionHistory.slice(0, 1), "set1");
+assert.equal(undoneKill.length, 0);
+const resetSet1 = resetSheet(
+  { set1: { p4: sanitizeLine({ assists: 1 }), p3: sanitizeLine({ kills: 1 }) }, set2: {}, set3: {}, set4: {}, set5: {} },
+  connectionHistory,
+  "set1"
+);
+assert.equal(volleyballConnections(resetSet1.history, "set1").length, 0);
+assert.equal(volleyballConnections(resetSet1.history, "match")[0]?.fromId, "p1");
+assert.deepEqual(volleyballConnections(resetSheet({ set1: {}, set2: {}, set3: {}, set4: {}, set5: {} }, connectionHistory, "match").history, "match"), []);
+
+assert.deepEqual(heard("Bailey to Khloe kill"), ["p4:assists", "p3:kills"]);
+assert.deepEqual(heard("4 to 3 kill"), ["p4:assists", "p3:kills"]);
+assert.deepEqual(heard("Bailey to Khloe kills"), ["p4:assists", "p3:kills"]);
+assert.equal(
+  voiceHeardLine(parseVoice("Bailey to Khloe kill", DEFAULT_PLAYERS)),
+  "Heard: #4 Bailey – Assist · #3 Khloe – Kill"
+);
+assert.deepEqual(heard("4 pass to"), ["p4:sr2"]);
+assert.deepEqual(heard("4 pass too"), ["p4:sr2"]);
+assert.deepEqual(heard("4 receive to"), ["p4:sr2"]);
+assert.deepEqual(heard("Bailey receive too"), ["p4:sr2"]);
+assert.deepEqual(heard("Khloe kill"), ["p3:kills"]);
+assert.deepEqual(heard("Bailey assist"), ["p4:assists"]);
 
 console.log("logic checks passed");
