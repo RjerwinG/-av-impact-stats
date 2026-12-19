@@ -31,6 +31,7 @@ import { ClubBadge, SettingsScreen } from "./SettingsScreen";
 import { BasketballSheet } from "./BasketballSheet";
 import { loadSport, saveSport, type Sport } from "./basketball";
 import { opponentFromLabel, pdfFilename, saveStatPdf, type PdfTable } from "./savePdf";
+import { resolveActiveMic, type MicKind, type ResolvedMic } from "./micDevice";
 
 const STORAGE_KEY = "av-impact-stats-v1";
 const IMPORT_BACKUP_KEY = "av-impact-stats-v1-backup";
@@ -739,6 +740,36 @@ function voiceReceivePrompt(text: string): boolean {
   return voiceNeedNumber(text) === "receive";
 }
 
+function MicGlyph({ kind }: { kind: MicKind }) {
+  if (kind === "headset") {
+    return (
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path
+          d="M3.2 8.2V7a4.8 4.8 0 0 1 9.6 0v1.2"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+        />
+        <rect x="2.1" y="7.6" width="2.6" height="4.2" rx="1.1" fill="currentColor" />
+        <rect x="11.3" y="7.6" width="2.6" height="4.2" rx="1.1" fill="currentColor" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="6.1" y="2.1" width="3.8" height="7.1" rx="1.9" fill="currentColor" />
+      <path
+        d="M4.2 7.6a3.8 3.8 0 0 0 7.6 0M8 11.4v2.2"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 function voiceHeardLine(hits: VoiceHit[]): string {
   return `Heard: ${hits
     .map((hit: VoiceHit) => {
@@ -1040,8 +1071,10 @@ export default function App() {
   const [voiceTone, setVoiceTone] = useState<"ok" | "info" | "warn">("ok");
   const [voiceStatus, setVoiceStatus] = useState<string>("Voice off");
   const [voiceMicPerm, setVoiceMicPerm] = useState<string>("");
+  const [activeMic, setActiveMic] = useState<ResolvedMic>(() => resolveActiveMic(null));
   const wantListeningRef = useRef<boolean>(false);
   const recognitionRef = useRef<VoiceRecognition | null>(null);
+  const refreshMicRef = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     saveSport(sport, typeof window === "undefined" ? null : window.localStorage);
@@ -1060,6 +1093,53 @@ export default function App() {
       }
     }
   }, [sport]);
+  useEffect(() => {
+    const media = typeof navigator === "undefined" ? undefined : navigator.mediaDevices;
+    let cancelled = false;
+    const refresh = async () => {
+      try {
+        if (!media || typeof media.enumerateDevices !== "function") {
+          if (!cancelled) setActiveMic(resolveActiveMic(null));
+          return;
+        }
+        const devices = await media.enumerateDevices();
+        if (!cancelled) setActiveMic(resolveActiveMic(devices));
+      } catch {
+        if (!cancelled) setActiveMic(resolveActiveMic(null));
+      }
+    };
+    // Labels often stay empty until the mic permission prompt. Refresh after Voice
+    // starts instead of opening a second getUserMedia stream beside SpeechRecognition.
+    refreshMicRef.current = () => {
+      void refresh();
+    };
+    void refresh();
+    const onDeviceChange = () => {
+      void refresh();
+    };
+    if (media && typeof media.addEventListener === "function") {
+      media.addEventListener("devicechange", onDeviceChange);
+    }
+    return () => {
+      cancelled = true;
+      refreshMicRef.current = () => undefined;
+      if (media && typeof media.removeEventListener === "function") {
+        media.removeEventListener("devicechange", onDeviceChange);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!voiceOn) return;
+    refreshMicRef.current();
+    const first = window.setTimeout(() => refreshMicRef.current(), 400);
+    const second = window.setTimeout(() => refreshMicRef.current(), 1400);
+    return () => {
+      window.clearTimeout(first);
+      window.clearTimeout(second);
+    };
+  }, [voiceOn]);
+
   const voiceTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const restartTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const watchdogRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -1179,7 +1259,10 @@ export default function App() {
     rec.lang = "en-US";
     const started = () => {
       clearWatchdog();
-      if (wantListeningRef.current) setVoiceStatus("Listening…");
+      if (wantListeningRef.current) {
+        setVoiceStatus("Listening…");
+        refreshMicRef.current();
+      }
     };
     rec.onstart = started;
     rec.onaudiostart = started;
@@ -1279,6 +1362,7 @@ export default function App() {
       const r = rec;
       wantListeningRef.current = true;
       setVoiceOn(true);
+      refreshMicRef.current();
       sessionHadResultRef.current = false;
       noResultEndsRef.current = [];
       clearTimeout(restartTimerRef.current);
@@ -2428,6 +2512,15 @@ export default function App() {
             font-size: 9px !important;
             line-height: 1.1 !important;
           }
+          .av-mic-indicator {
+            max-width: 84px !important;
+            min-height: 26px !important;
+            padding: 1px 6px !important;
+            font-size: 10px !important;
+          }
+          .av-mic-prefix {
+            display: none !important;
+          }
           .av-board-header {
             padding: 1px 2px !important;
             margin-bottom: 1px !important;
@@ -2679,6 +2772,21 @@ export default function App() {
               </div>
             ) : null}
           </div>
+          {voiceOn || !activeMic.fallback ? (
+            <span
+              className="av-mic-indicator"
+              data-active={voiceOn ? "true" : "false"}
+              data-kind={activeMic.kind}
+              title={activeMic.name}
+              aria-label={`Active microphone: ${activeMic.name}`}
+            >
+              <MicGlyph kind={activeMic.kind} />
+              <span className="av-mic-indicator-text">
+                <span className="av-mic-prefix">Mic: </span>
+                {activeMic.displayName}
+              </span>
+            </span>
+          ) : null}
           <button
             type="button"
             className="av-voice-btn"

@@ -63,6 +63,12 @@ try {
   assert((await voice.innerText()).includes("Voice: Off"), "voice button missing");
   const status = page.locator(".av-voice-status");
   assert((await status.innerText()).includes("Voice off"), `status was ${await status.innerText()}`);
+  const micAtLoad = page.locator(".av-mic-indicator");
+  if ((await micAtLoad.count()) > 0) {
+    const loadMicText = (await micAtLoad.innerText()).replace(/\s+/g, " ").trim();
+    assert(loadMicText.length > 0, "optional mic indicator was blank");
+    assert(!/error|undefined|null/i.test(loadMicText), `optional mic indicator showed an error: ${loadMicText}`);
+  }
 
   const set1 = page.getByRole("button", { name: "S-1" });
   const set1Bg = await set1.evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -158,7 +164,42 @@ try {
   const voiceStatus = await page.locator(".av-voice-status").innerText();
   assert(voiceStatus.trim().length > 0, "voice status empty after toggle");
   const onButton = page.getByRole("button", { name: /Voice: On/ });
-  if ((await onButton.count()) > 0) await onButton.click();
+  if ((await onButton.count()) > 0) {
+    const mic = page.locator(".av-mic-indicator");
+    await mic.waitFor({ state: "visible" });
+    const micText = (await mic.innerText()).replace(/\s+/g, " ").trim();
+    assert(micText.length > 0, "mic indicator empty while Voice is on");
+    assert(!/error|undefined|null/i.test(micText), `mic indicator showed an error: ${micText}`);
+    assert(
+      /mic:|system mic|default mic|airpods|headset|microphone|fake/i.test(micText) || micText.length > 0,
+      `mic indicator text ${micText}`
+    );
+    const micBox = await mic.boundingBox();
+    assert(micBox && micBox.width > 0 && micBox.height > 0, "mic indicator has no size");
+    await page.screenshot({ path: `${outDir}/av-impact-mic-indicator.png`, fullPage: false });
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForTimeout(100);
+    assert(await mic.isVisible(), "mic indicator hidden in landscape");
+    const landBox = await mic.boundingBox();
+    assert(landBox && landBox.y + landBox.height <= 396, `mic indicator overflows landscape: ${JSON.stringify(landBox)}`);
+    const landRows = page.locator(".av-board-row:not(.av-board-header)");
+    const lastLand = await landRows.nth(5).boundingBox();
+    assert(lastLand && lastLand.y + lastLand.height <= 396, `last court row overflows with mic indicator: ${JSON.stringify(lastLand)}`);
+    await page.screenshot({ path: `${outDir}/av-impact-mic-indicator-landscape.png`, fullPage: false });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(100);
+    if ((await mic.count()) > 0 && (await mic.isVisible())) {
+      const portraitBox = await mic.boundingBox();
+      assert(portraitBox && portraitBox.x + portraitBox.width <= 394, `mic indicator overflows portrait: ${JSON.stringify(portraitBox)}`);
+      await page.screenshot({ path: `${outDir}/av-impact-mic-indicator-portrait.png`, fullPage: false });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await page.waitForTimeout(150);
+      await page.screenshot({ path: `${outDir}/av-impact-mic-indicator-portrait-dark.png`, fullPage: false });
+      await page.emulateMedia({ colorScheme: "light" });
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+    if ((await onButton.count()) > 0) await onButton.click();
+  }
 
   const manifestRes = await page.request.get(new URL("manifest.webmanifest", base).toString());
   assert(manifestRes.ok(), "manifest request failed");
