@@ -76,6 +76,26 @@ try {
 
   await page.screenshot({ path: `${outDir}/av-impact-phone-portrait.png`, fullPage: false });
 
+  const scoreboard = page.locator(".av-scoreboard");
+  await scoreboard.waitFor();
+  const portraitBoard = await scoreboard.boundingBox();
+  assert(portraitBoard && portraitBoard.x >= 0 && portraitBoard.x + portraitBoard.width <= 394, `portrait scoreboard overflow ${JSON.stringify(portraitBoard)}`);
+  assert((await scoreboard.innerText()).includes("Home Club"), "scoreboard missing home name");
+  assert((await scoreboard.innerText()).includes("Opponent"), "scoreboard missing opponent name");
+  assert((await page.getByRole("heading", { name: /On Court \(6 \/ 6\)/ }).count()) === 0, "old On Court heading still shown");
+  await page.getByRole("button", { name: "Increase Home Club score" }).click();
+  await page.getByRole("button", { name: "Increase Home Club score" }).click();
+  await page.getByRole("button", { name: "Increase Opponent score" }).click();
+  assert((await scoreboard.locator(".av-score-value").nth(0).innerText()) === "2", "home score did not increment");
+  assert((await scoreboard.locator(".av-score-value").nth(1).innerText()) === "1", "away score did not increment");
+  await page.reload({ waitUntil: "networkidle" });
+  const scoreboardAgain = page.locator(".av-scoreboard");
+  assert((await scoreboardAgain.locator(".av-score-value").nth(0).innerText()) === "2", "home score did not persist");
+  assert((await scoreboardAgain.locator(".av-score-value").nth(1).innerText()) === "1", "away score did not persist");
+  const scoredSave = JSON.parse(await page.evaluate(() => window.localStorage.getItem("av-impact-stats-v1")));
+  assert(scoredSave.scores.set1.home === 2 && scoredSave.scores.set1.away === 1, `saved scores ${JSON.stringify(scoredSave.scores)}`);
+  await page.screenshot({ path: `${outDir}/av-impact-scoreboard-portrait.png`, fullPage: false });
+
   await page.setViewportSize({ width: 844, height: 390 });
   await page.waitForTimeout(100);
   const metricsDisplay = await page.locator(".av-metrics-wrap").evaluate((el) => getComputedStyle(el).display);
@@ -88,12 +108,17 @@ try {
   assert((await courtRows.count()) === 6, `court rows ${await courtRows.count()}`);
   const last = await courtRows.nth(5).boundingBox();
   assert(last && last.y + last.height <= 396, `last court row overflows: ${JSON.stringify(last)}`);
+  const landBoard = await page.locator(".av-scoreboard").boundingBox();
+  assert(landBoard && landBoard.y >= 0 && landBoard.y + landBoard.height <= 80, `landscape scoreboard overflow ${JSON.stringify(landBoard)}`);
+  assert(await page.getByRole("button", { name: "Increase Home Club score" }).isVisible(), "landscape score buttons hidden");
   await page.screenshot({ path: `${outDir}/av-impact-phone-landscape.png`, fullPage: false });
 
   await page.emulateMedia({ colorScheme: "dark" });
   await page.waitForTimeout(150);
   const darkBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   assert(darkBg === "rgb(12, 18, 24)", `dark background ${darkBg}`);
+  const darkBoardColor = await page.locator(".av-score-home-name").evaluate((el) => getComputedStyle(el).color);
+  assert(darkBoardColor !== "rgb(0, 0, 0)", `dark scoreboard name color ${darkBoardColor}`);
   await page.screenshot({ path: `${outDir}/av-impact-phone-landscape-dark.png`, fullPage: false });
   await page.emulateMedia({ colorScheme: "light" });
   await page.waitForTimeout(150);
@@ -132,9 +157,24 @@ try {
   const { readFile } = await import("node:fs/promises");
   const pdfBytes = await readFile(pdfPath);
   assert(pdfBytes.subarray(0, 4).toString() === "%PDF", "download is not a pdf");
+  const pdfText = pdfBytes.toString("latin1");
+  assert(pdfText.includes("Sets 1"), `pdf missing match score: ${pdfText.slice(0, 400)}`);
+  assert(pdfText.includes("Set 1 2"), "pdf missing set 1 score");
+
+  await page.evaluate(() => {
+    const raw = window.localStorage.getItem("av-impact-stats-v1");
+    const data = JSON.parse(raw);
+    delete data.scores;
+    window.localStorage.setItem("av-impact-stats-v1", JSON.stringify(data));
+  });
+  await page.reload({ waitUntil: "networkidle" });
+  const legacyRow = page.locator(".av-board-row").filter({ hasText: "Mikaela Rae Garcia" });
+  assert((await legacyRow.getByRole("button", { name: /^Kill / }).innerText()).includes("1"), "legacy save lost the kill");
+  assert((await page.locator(".av-scoreboard .av-score-value").nth(0).innerText()) === "0", "legacy save did not default home score");
+  const mikaelaReloaded = page.locator(".av-board-row").filter({ hasText: "Mikaela Rae Garcia" });
 
   await page.getByRole("button", { name: /Undo/ }).click();
-  assert((await mikaelaAgain.getByRole("button", { name: /^Kill / }).innerText()).includes("0"), "undo failed");
+  assert((await mikaelaReloaded.getByRole("button", { name: /^Kill / }).innerText()).includes("0"), "undo failed");
   await page.reload({ waitUntil: "networkidle" });
   const afterUndo = page.locator(".av-board-row").filter({ hasText: "Mikaela Rae Garcia" });
   assert((await afterUndo.getByRole("button", { name: /^Kill / }).innerText()).includes("0"), "undo did not persist");
@@ -159,10 +199,25 @@ try {
   await page.getByRole("button", { name: "Match Total" }).click();
   const matchConnections = (await page.locator(".av-connections").innerText()).replace(/\s+/g, " ");
   assert(matchConnections.includes("#4 Bailey → #3 Khloe · 1"), `match connection missing: ${matchConnections}`);
+  assert(/sets/i.test(await page.locator(".av-scoreboard").innerText()), "match view missing Sets label");
+  assert((await page.getByRole("button", { name: "Increase Home Club score" }).count()) === 0, "match view still has score buttons");
   await page.getByRole("button", { name: "S-1" }).click();
   await page.getByRole("button", { name: /Undo/ }).click();
   await page.getByRole("button", { name: /Undo/ }).click();
   assert((await page.locator(".av-connections-hint").count()) > 0, "undo did not clear the connection hint");
+  await page.getByRole("button", { name: "Increase Home Club score" }).click();
+  await page.getByRole("button", { name: "S-2" }).click();
+  await page.getByRole("button", { name: "Increase Opponent score" }).click();
+  await page.getByRole("button", { name: "S-1" }).click();
+  await page.getByRole("button", { name: "Reset Set 1" }).click();
+  assert((await page.locator(".av-scoreboard .av-score-value").nth(0).innerText()) === "0", "set reset did not clear home score");
+  await page.getByRole("button", { name: "S-2" }).click();
+  assert((await page.locator(".av-scoreboard .av-score-value").nth(1).innerText()) === "1", "set reset cleared another set score");
+  await page.getByRole("button", { name: "Match Total" }).click();
+  await page.getByRole("button", { name: "Reset Match" }).click();
+  await page.getByRole("button", { name: "S-2" }).click();
+  assert((await page.locator(".av-scoreboard .av-score-value").nth(1).innerText()) === "0", "match reset did not clear set 2 score");
+  await page.getByRole("button", { name: "S-1" }).click();
 
   await onSet2.getByRole("button", { name: "Sub Out" }).click();
   await page.getByRole("dialog", { name: "Choose a sub" }).getByRole("button", { name: "Sub In" }).first().click();

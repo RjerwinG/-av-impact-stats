@@ -41,7 +41,7 @@ export function Section({
   defaultOpen = true,
   children,
 }: {
-  heading: string;
+  heading: ReactNode;
   caption?: string;
   actions?: ReactNode;
   collapsible?: boolean;
