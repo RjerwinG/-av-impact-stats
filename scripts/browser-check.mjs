@@ -149,6 +149,21 @@ try {
   await page.getByRole("button", { name: "S-1" }).click();
   assert((await onSet2.getByRole("button", { name: /^Kill / }).innerText()).includes("1"), "set 1 kill missing after set change");
 
+  const bailey = page.locator(".av-board-row").filter({ hasText: "Bailey Lewis" });
+  const khloe = page.locator(".av-board-row").filter({ hasText: "Khloe Holeman" });
+  await bailey.getByRole("button", { name: /^Ast / }).click();
+  await khloe.getByRole("button", { name: /^Kill / }).click();
+  await page.getByRole("heading", { name: /Setter → Hitter/ }).waitFor();
+  const connectionText = (await page.locator(".av-connections").innerText()).replace(/\s+/g, " ");
+  assert(connectionText.includes("#4 Bailey → #3 Khloe · 1"), `connection missing: ${connectionText}`);
+  await page.getByRole("button", { name: "Match Total" }).click();
+  const matchConnections = (await page.locator(".av-connections").innerText()).replace(/\s+/g, " ");
+  assert(matchConnections.includes("#4 Bailey → #3 Khloe · 1"), `match connection missing: ${matchConnections}`);
+  await page.getByRole("button", { name: "S-1" }).click();
+  await page.getByRole("button", { name: /Undo/ }).click();
+  await page.getByRole("button", { name: /Undo/ }).click();
+  assert((await page.locator(".av-connections-hint").count()) > 0, "undo did not clear the connection hint");
+
   await onSet2.getByRole("button", { name: "Sub Out" }).click();
   await page.getByRole("dialog", { name: "Choose a sub" }).getByRole("button", { name: "Sub In" }).first().click();
   await page.reload({ waitUntil: "networkidle" });

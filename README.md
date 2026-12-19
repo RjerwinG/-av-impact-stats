@@ -19,4 +19,6 @@ The site includes a web app manifest and icons. On a phone, open the HTTPS site 
 
 ## Voice examples
 
-With Voice on, say a player and a stat, such as “Mikey ace”, “Khloe kill”, “Bailey serve receive error”, or “Brenna dig”. A compact mic pill next to the Voice button shows the active input, such as `Mic: AirPods Pro`. If the browser hides device names, it shows `Mic: System Mic` or `Mic: Default Mic`.
+With Voice on, say a player and a stat, such as “Mikey ace”, “Khloe kill”, “Bailey serve receive error”, or “Brenna dig”. “Bailey to Khloe kill” records Bailey’s assist and Khloe’s kill together. A compact mic pill next to the Voice button shows the active input, such as `Mic: AirPods Pro`. If the browser hides device names, it shows `Mic: System Mic` or `Mic: Default Mic`.
+
+Setter → Hitter (volleyball) and Assist Connections (basketball) fill in automatically when an assist is logged immediately before a different teammate’s kill or made basket. Undo and Reset follow the play-by-play history.

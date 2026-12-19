@@ -1,5 +1,7 @@
 /** Basketball sheet state. The default roster is ten blank slots. Volleyball keeps its own roster. */
 
+import { deriveSequentialConnections, type ConnectionCount } from "./connections";
+
 export const BB_STORAGE_KEY = "impact-stats-basketball-v1";
 export const BB_GAMES_KEY = "impact-stats-basketball-games-v1";
 export const SPORT_KEY = "impact-stats-sport-v1";
@@ -620,4 +622,12 @@ export function fromJson(text: string): { state: BbState } | { error: string } {
 
 export function statLabel(stat: BbStat): string {
   return [...PRIMARY_STATS, ...SECONDARY_STATS].find((item) => item.key === stat)?.label ?? stat;
+}
+
+/** Assist → made basket pairs. Opponent score taps are not player stats, so they do not break a pair. */
+export function assistConnections(history: BbEvent[], view: PeriodView): ConnectionCount[] {
+  const plays = history
+    .filter((event): event is BbStatEvent => event.kind === "stat")
+    .map((event) => ({ scope: event.period, playerId: event.playerId, stat: event.stat }));
+  return deriveSequentialConnections(plays, "ast", ["fg2m", "fg3m"], view === "game" ? null : view);
 }

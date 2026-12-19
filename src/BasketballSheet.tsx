@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import type { GrokTheme } from "./theme";
-import { Button, CodeBlock, Input, Metrics, Section, Table, Text, type TableCell } from "./ui";
+import { Button, CodeBlock, ConnectionsList, Input, Metrics, Section, Table, Text, type TableCell } from "./ui";
 import { subOutChoice, type ClubProfile } from "./clubProfile";
 import {
   MAX_ON_COURT,
@@ -10,6 +10,7 @@ import {
   SECONDARY_STATS,
   applyOpponent,
   applyStat,
+  assistConnections,
   clearedSheet,
   colorForPlayer,
   fgAttempts,
@@ -38,7 +39,8 @@ import {
   type BbState,
   type PeriodView,
 } from "./basketball";
-import { pdfFilename, saveStatPdf } from "./savePdf";
+import { compactPlayerLabel, formatConnectionLine } from "./connections";
+import { pdfFilename, saveStatPdf, type PdfTable } from "./savePdf";
 
 type Layout = "cards" | "board" | "phone";
 
@@ -100,6 +102,18 @@ export function BasketballSheet({ club, theme }: { club: ClubProfile; theme: Gro
   const gameLine = teamLine(state.stats, state.players, "game");
   const subOutPlayer = state.players.find((player) => player.id === subOutId) ?? null;
   const last = state.history[state.history.length - 1];
+  const viewConnections = assistConnections(state.history, state.period);
+  const connectionLabel = (playerId: string): string => {
+    const player = state.players.find((item) => item.id === playerId);
+    if (player) return compactPlayerLabel(player.number, player.name, playerTag(player));
+    const labeled = state.history.find((event) => event.kind === "stat" && event.playerId === playerId);
+    return labeled && labeled.kind === "stat" ? labeled.playerLabel : playerId;
+  };
+  const connectionItems = viewConnections.map((item) => ({
+    key: `${item.fromId}-${item.toId}`,
+    label: formatConnectionLine(connectionLabel(item.fromId), connectionLabel(item.toId), item.count),
+    detail: item.twoMade || item.threeMade ? `${item.twoMade} 2PT · ${item.threeMade} 3PT` : undefined,
+  }));
 
   const tapStyle = (stat: BbStat): CSSProperties => {
     const tone = toneFor(stat);
@@ -274,6 +288,21 @@ export function BasketballSheet({ club, theme }: { club: ClubProfile; theme: Gro
       String(totals.to),
     ]);
     const opponent = state.opponent.trim() || "Opponent";
+    const gameConnections = assistConnections(state.history, "game");
+    const tables: PdfTable[] = [{ title: "Game box score", columns, rows }];
+    if (gameConnections.length > 0) {
+      tables.push({
+        title: "Assist Connections",
+        columns: ["Passer -> Scorer", "2PT", "3PT", "Total"],
+        rows: gameConnections.map((item) => [
+          `${connectionLabel(item.fromId)} -> ${connectionLabel(item.toId)}`,
+          String(item.twoMade),
+          String(item.threeMade),
+          String(item.count),
+        ]),
+        emphasizeLastRow: false,
+      });
+    }
     void saveStatPdf({
       filename: pdfFilename("basketball", opponent),
       sportLabel: "Basketball",
@@ -282,7 +311,7 @@ export function BasketballSheet({ club, theme }: { club: ClubProfile; theme: Gro
       score: `${home} - ${oppScore}`,
       primaryColor: club.primaryColor,
       secondaryColor: club.secondaryColor,
-      tables: [{ title: "Game box score", columns, rows }],
+      tables,
       notes: [
         `FG% ${formatPct(fgMade(totals), fgAttempts(totals))}    3P% ${formatPct(totals.fg3m, totals.fg3m + totals.fg3x)}    FT% ${formatPct(totals.ftm, totals.ftm + totals.ftx)}`,
       ],
@@ -643,6 +672,16 @@ export function BasketballSheet({ club, theme }: { club: ClubProfile; theme: Gro
           ]}
         />
         {state.players.length > 0 ? <CodeBlock language="csv">{toCsv(state, clubName)}</CodeBlock> : null}
+      </Section>
+
+      <Section
+        heading={`Assist Connections — ${PERIOD_LABELS[state.period]}`}
+        caption="An Assist logged immediately before a different player's made basket in the same period counts as one connection."
+      >
+        <ConnectionsList
+          items={connectionItems}
+          emptyHint="Log an Assist right before a made basket to pair the passer and scorer automatically."
+        />
       </Section>
 
       <Section heading="Roster" caption="Names, jersey numbers, and positions start blank. Fill them in here, add a player, or remove a slot. A new game keeps this roster and clears the stats." collapsible defaultOpen={state.players.length === 0}>

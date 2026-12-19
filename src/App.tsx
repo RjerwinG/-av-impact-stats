@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import {
   Button,
   CodeBlock,
+  ConnectionsList,
   Input,
   Metrics,
   Page,
@@ -32,6 +33,12 @@ import { BasketballSheet } from "./BasketballSheet";
 import { loadSport, saveSport, type Sport } from "./basketball";
 import { opponentFromLabel, pdfFilename, saveStatPdf, type PdfTable } from "./savePdf";
 import { resolveActiveMic, type MicKind, type ResolvedMic } from "./micDevice";
+import {
+  compactPlayerLabel,
+  deriveSequentialConnections,
+  formatConnectionLine,
+  type ConnectionCount,
+} from "./connections";
 
 const STORAGE_KEY = "av-impact-stats-v1";
 const IMPORT_BACKUP_KEY = "av-impact-stats-v1-backup";
@@ -938,6 +945,32 @@ interface RecordingReview {
   swears: number;
 }
 
+function voiceSpoken(token: string, player: Player): string {
+  return /^[0-9]+$/.test(token)
+    ? player.name.split(" ")[0]
+    : token.charAt(0).toUpperCase() + token.slice(1);
+}
+
+function volleyballConnections(history: HistoryEntry[], view: SetView): ConnectionCount[] {
+  const plays = history.map((entry) => ({
+    scope: entry.setId,
+    playerId: entry.playerId,
+    stat: entry.stat,
+  }));
+  return deriveSequentialConnections(plays, "assists", ["kills"], view === "match" ? null : view);
+}
+
+function connectionPlayerLabel(
+  playerId: string,
+  players: Player[],
+  history: HistoryEntry[]
+): string {
+  const player = players.find((item) => item.id === playerId);
+  if (player) return compactPlayerLabel(player.number, player.name, playerTag(player));
+  const labeled = history.find((entry) => entry.playerId === playerId)?.playerLabel;
+  return labeled?.trim() || playerId;
+}
+
 function parseVoice(text: string, players: Player[]): VoiceHit[] {
   const words = voiceWords(withoutSwears(text));
   const hits: VoiceHit[] = [];
@@ -945,6 +978,24 @@ function parseVoice(text: string, players: Player[]): VoiceHit[] {
   let pendingStat: StatKey | null = null;
   let i = 0;
   while (i < words.length) {
+    const link = words[i + 1];
+    const finish = words[i + 3];
+    if (
+      i + 3 < words.length &&
+      (link === "to" || link === "too") &&
+      (finish === "kill" || finish === "kills")
+    ) {
+      const passer = matchVoicePlayer(words[i], players);
+      const hitter = matchVoicePlayer(words[i + 2], players);
+      if (passer && hitter) {
+        hits.push({ player: passer, key: "assists", spoken: voiceSpoken(words[i], passer) });
+        hits.push({ player: hitter, key: "kills", spoken: voiceSpoken(words[i + 2], hitter) });
+        pending = null;
+        pendingStat = null;
+        i += 4;
+        continue;
+      }
+    }
     let matchedStat = false;
     for (const ph of VOICE_STAT_PHRASES) {
       if (
@@ -965,9 +1016,7 @@ function parseVoice(text: string, players: Player[]): VoiceHit[] {
     if (matchedStat) continue;
     const p = matchVoicePlayer(words[i], players);
     if (p) {
-      const spoken = /^[0-9]+$/.test(words[i])
-        ? p.name.split(" ")[0]
-        : words[i].charAt(0).toUpperCase() + words[i].slice(1);
+      const spoken = voiceSpoken(words[i], p);
       if (pendingStat) {
         hits.push({ player: p, key: pendingStat, spoken });
         pendingStat = null;
@@ -1130,6 +1179,18 @@ export default function App() {
     viewTotals.serveInPlay,
     viewTotals.serveErrors
   );
+  const viewConnections = useMemo(
+    () => volleyballConnections(history, activeView),
+    [history, activeView]
+  );
+  const connectionItems = viewConnections.map((item) => ({
+    key: `${item.fromId}-${item.toId}`,
+    label: formatConnectionLine(
+      connectionPlayerLabel(item.fromId, players, history),
+      connectionPlayerLabel(item.toId, players, history),
+      item.count
+    ),
+  }));
 
   const recordInto = (targetSet: SetId, player: Player, stat: StatKey, swears = 0) => {
     setStats((prev: StatsBySet) => {
@@ -2358,6 +2419,18 @@ export default function App() {
     const matchTotals = sumLines(players.map((p: Player) => getPlayerLineForView(p.id, "match")));
     const matchTa = totalAttempts(matchTotals);
     const opponent = opponentFromLabel(matchLabel, club.clubName);
+    const connectionTable = (title: string, view: SetView): PdfTable | null => {
+      const rows = volleyballConnections(history, view).map((item) => [
+        `${connectionPlayerLabel(item.fromId, players, history)} -> ${connectionPlayerLabel(item.toId, players, history)}`,
+        String(item.count),
+      ]);
+      if (rows.length === 0) return null;
+      return { title, columns: ["Setter -> Hitter", "Kills"], rows, emphasizeLastRow: false };
+    };
+    const matchConnections = connectionTable("Setter -> Hitter - Match", "match");
+    const setConnections = playedSets
+      .map((sid: SetId) => connectionTable(`Setter -> Hitter - ${SET_LABELS[sid]}`, sid))
+      .filter((table): table is PdfTable => table !== null);
     void saveStatPdf({
       filename: pdfFilename("volleyball", opponent),
       sportLabel: "Volleyball",
@@ -2366,7 +2439,11 @@ export default function App() {
       score: `Kills ${matchTotals.kills} \u00b7 Hit % ${formatHitPct(matchTotals.kills, matchTotals.errors, matchTa)} \u00b7 Digs ${matchTotals.digs} \u00b7 Aces ${matchTotals.aces}`,
       primaryColor: club.primaryColor,
       secondaryColor: club.secondaryColor,
-      tables: [tableFor("Match total", "match"), ...playedSets.map((sid: SetId) => tableFor(SET_LABELS[sid], sid))],
+      tables: [
+        tableFor("Match total", "match"),
+        ...playedSets.map((sid: SetId) => tableFor(SET_LABELS[sid], sid)),
+        ...(matchConnections ? [matchConnections, ...setConnections] : []),
+      ],
     })
       .then((how) => setPdfNote(how === "shared" ? "Share sheet opened." : "PDF saved to this device."))
       .catch(() => setPdfNote("Couldn't save the PDF."));
@@ -3369,6 +3446,16 @@ export default function App() {
       </Section>
 
       <Section
+        heading={`Setter → Hitter — ${SET_LABELS[activeView]}`}
+        caption="An Assist logged immediately before a different player's Kill in the same set counts as one connection."
+      >
+        <ConnectionsList
+          items={connectionItems}
+          emptyHint="Log an Assist right before a Kill to pair Setter → Hitter automatically."
+        />
+      </Section>
+
+      <Section
         heading="How to Take Stats Without Confusion"
         caption="One tap per play. Never double-count an attempt."
       >
@@ -3856,6 +3943,7 @@ export {
   ERROR_ALIAS_PHRASES,
   VOICE_NICKNAMES,
   parseVoice,
+  volleyballConnections,
   resetSheet,
   applyCallsToStats,
   voiceReceivePrompt,

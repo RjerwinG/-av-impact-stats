@@ -234,6 +234,28 @@ export function Table({
   );
 }
 
+export function ConnectionsList({
+  items,
+  emptyHint,
+}: {
+  items: { key: string; label: string; detail?: string }[];
+  emptyHint: string;
+}) {
+  if (items.length === 0) {
+    return <p className="av-connections-hint">{emptyHint}</p>;
+  }
+  return (
+    <ul className="av-connections">
+      {items.map((item) => (
+        <li key={item.key}>
+          <span>{item.label}</span>
+          {item.detail ? <span className="av-connections-detail">{item.detail}</span> : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function CodeBlock({ language, children }: { language?: string; children: ReactNode }) {
   return (
     <pre className="code-block" data-language={language}>
