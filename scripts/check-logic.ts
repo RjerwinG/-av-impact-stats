@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { countSwears } from "../src/swears";
+import { buildStatPdf, pdfFilename, safePdfFilename, shouldShareStatPdf } from "../src/savePdf";
 import {
   DEFAULT_PLAYERS,
   PLAYER_COLORS,
@@ -653,6 +654,29 @@ const resetSet1 = resetSheet(
 assert.equal(volleyballConnections(resetSet1.history, "set1").length, 0);
 assert.equal(volleyballConnections(resetSet1.history, "match")[0]?.fromId, "p1");
 assert.deepEqual(volleyballConnections(resetSheet({ set1: {}, set2: {}, set3: {}, set4: {}, set5: {} }, connectionHistory, "match").history, "match"), []);
+
+const volleyballPdfName = pdfFilename("volleyball", "North High!");
+assert.equal(volleyballPdfName.endsWith(".pdf"), true);
+assert.match(volleyballPdfName, /^impact-stats-volleyball-north-high-\d{4}-\d{2}-\d{2}\.pdf$/);
+assert.equal(safePdfFilename("stats"), "stats.pdf");
+assert.equal(safePdfFilename("Match Sheet.PDF"), "Match-Sheet.pdf");
+assert.equal(safePdfFilename("../weird name?.pdf"), "weird-name.pdf");
+assert.equal(safePdfFilename(""), "impact-stats.pdf");
+assert.equal(shouldShareStatPdf(), false);
+assert.equal(shouldShareStatPdf(true), false);
+const logicPdf = buildStatPdf({
+  filename: volleyballPdfName,
+  sportLabel: "Volleyball",
+  clubName: "Home Club",
+  opponent: "North High",
+  score: "Sets 1-0",
+  primaryColor: "#E36A12",
+  secondaryColor: "#10243F",
+  tables: [{ title: "Match total", columns: ["Player", "K"], rows: [["Mikaela", "1"], ["Team Total", "1"]] }],
+});
+const logicPdfBytes = Buffer.from(logicPdf.output("arraybuffer"));
+assert.equal(logicPdfBytes.subarray(0, 5).toString("latin1"), "%PDF-");
+assert.equal(logicPdfBytes.length > 0, true);
 
 assert.deepEqual(heard("Bailey to Khloe kill"), ["p4:assists", "p3:kills"]);
 assert.deepEqual(heard("4 to 3 kill"), ["p4:assists", "p3:kills"]);

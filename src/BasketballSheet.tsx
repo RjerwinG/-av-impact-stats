@@ -288,6 +288,7 @@ export function BasketballSheet({ club, theme }: { club: ClubProfile; theme: Gro
       String(totals.to),
     ]);
     const opponent = state.opponent.trim() || "Opponent";
+    const filename = pdfFilename("basketball", opponent);
     const gameConnections = assistConnections(state.history, "game");
     const tables: PdfTable[] = [{ title: "Game box score", columns, rows }];
     if (gameConnections.length > 0) {
@@ -304,7 +305,7 @@ export function BasketballSheet({ club, theme }: { club: ClubProfile; theme: Gro
       });
     }
     void saveStatPdf({
-      filename: pdfFilename("basketball", opponent),
+      filename,
       sportLabel: "Basketball",
       clubName,
       opponent,
@@ -316,7 +317,7 @@ export function BasketballSheet({ club, theme }: { club: ClubProfile; theme: Gro
         `FG% ${formatPct(fgMade(totals), fgAttempts(totals))}    3P% ${formatPct(totals.fg3m, totals.fg3m + totals.fg3x)}    FT% ${formatPct(totals.ftm, totals.ftm + totals.ftx)}`,
       ],
     })
-      .then((how) => setPdfNote(how === "shared" ? "Share sheet opened." : "PDF saved to this device."))
+      .then((how) => setPdfNote(how === "shared" ? "Share sheet opened." : `PDF saved to your device. ${filename}`))
       .catch(() => setPdfNote("Couldn't save the PDF."));
   };
 
