@@ -40,7 +40,9 @@ import {
   type ConnectionCount,
 } from "./connections";
 import {
+  dualWinProbabilityLabel,
   matchWinProbability,
+  opponentWinProbability,
   setTargetFor,
   setWinProbability,
 } from "./winProbability";
@@ -1223,6 +1225,9 @@ function ScoreboardHeading({
   editable,
   scoreKind,
   onBump,
+  homeWinPct,
+  awayWinPct,
+  winTitle,
 }: {
   homeName: string;
   awayName: string;
@@ -1231,9 +1236,19 @@ function ScoreboardHeading({
   editable: boolean;
   scoreKind?: string;
   onBump?: (side: "home" | "away", delta: number) => void;
+  homeWinPct: number;
+  awayWinPct: number;
+  winTitle: string;
 }) {
+  const dualLabel = dualWinProbabilityLabel(homeName, awayName, homeWinPct, awayWinPct);
   return (
-    <span className={`av-scoreboard${editable ? "" : " av-scoreboard-match"}`} role="group" aria-label={`${homeName} versus ${awayName} score`}>
+    <span className={`av-scoreboard${editable ? "" : " av-scoreboard-match"}`} role="group" aria-label={`${homeName} versus ${awayName} score. ${dualLabel}`}>
+      <WinProbabilityBadge
+        percent={homeWinPct}
+        side="home"
+        teamName={homeName}
+        title={`${dualLabel}. ${winTitle}`}
+      />
       <span className="av-score-name av-score-home-name" title={homeName}>
         {homeName}
       </span>
@@ -1291,6 +1306,12 @@ function ScoreboardHeading({
       <span className="av-score-name av-score-away-name" title={awayName}>
         {awayName}
       </span>
+      <WinProbabilityBadge
+        percent={awayWinPct}
+        side="away"
+        teamName={awayName}
+        title={`${dualLabel}. ${winTitle}`}
+      />
     </span>
   );
 }
@@ -1303,19 +1324,23 @@ function winProbabilityTone(percent: number): "ahead" | "even" | "behind" {
 
 function WinProbabilityBadge({
   percent,
+  side,
+  teamName,
   title,
 }: {
   percent: number;
+  side: "home" | "away";
+  teamName: string;
   title: string;
 }) {
   return (
     <span
-      className={`av-win-pill av-win-pill-${winProbabilityTone(percent)}`}
+      className={`av-win-pill av-win-pill-${side} av-win-pill-${winProbabilityTone(percent)}`}
       title={title}
-      aria-label={`${percent}% chance of winning`}
+      aria-label={`${teamName} ${percent}% chance of winning`}
       role="status"
     >
-      Win {percent}%
+      {percent}%
     </span>
   );
 }
@@ -1421,6 +1446,14 @@ export default function App() {
   const [copied, setCopied] = useState<boolean>(false);
 
   const isMatchView = activeView === "match";
+  const homePct = isMatchView
+    ? matchWinProbability(scores)
+    : setWinProbability(
+        scores[activeView as SetId].home,
+        scores[activeView as SetId].away,
+        setTargetFor(activeView as SetId)
+      );
+  const awayPct = 100 - homePct;
 
   const onCourtPlayers = useMemo<Player[]>(
     () => players.filter((p: Player) => p.onCourt),
@@ -3045,7 +3078,8 @@ export default function App() {
           }
           .av-top-section h2 .av-win-pill {
             min-height: 20px !important;
-            padding: 1px 6px !important;
+            min-width: 2.2em !important;
+            padding: 1px 5px !important;
             font-size: 10px !important;
           }
           .av-board-row > div:first-child div {
@@ -3108,18 +3142,9 @@ export default function App() {
               editable={!isMatchView}
               scoreKind={isMatchView ? "Sets" : undefined}
               onBump={bumpScore}
-            />
-            <WinProbabilityBadge
-              percent={
-                isMatchView
-                  ? matchWinProbability(scores)
-                  : setWinProbability(
-                      scores[activeView as SetId].home,
-                      scores[activeView as SetId].away,
-                      setTargetFor(activeView as SetId)
-                    )
-              }
-              title={
+              homeWinPct={homePct}
+              awayWinPct={awayPct}
+              winTitle={
                 isMatchView
                   ? "Win probability based on sets won and current set points"
                   : `Win probability based on current set points (to ${setTargetFor(activeView as SetId)}, win by 2)`
@@ -4228,6 +4253,8 @@ export {
   formatMatchScoreLine,
   setWinProbability,
   matchWinProbability,
+  opponentWinProbability,
+  dualWinProbabilityLabel,
   applyCallsToStats,
   voiceReceivePrompt,
   voiceNeedNumber,

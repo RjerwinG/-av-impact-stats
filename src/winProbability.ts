@@ -76,6 +76,20 @@ export function setWinProbability(home: number, away: number, target: number): n
   return roundSymmetricPercent(h, a, setWinChance(h, a, t));
 }
 
+export function opponentWinProbability(homePct: number): number {
+  const home = Number.isFinite(homePct) ? Math.min(100, Math.max(0, Math.round(homePct))) : 50;
+  return 100 - home;
+}
+
+export function dualWinProbabilityLabel(
+  homeName: string,
+  awayName: string,
+  homePct: number,
+  awayPct: number
+): string {
+  return `${homeName} ${homePct}% vs ${awayName} ${awayPct}% chance of winning`;
+}
+
 function matchWinChance(homeSets: number, awaySets: number, remaining: number[]): number {
   if (homeSets >= SETS_TO_WIN) return 1;
   if (awaySets >= SETS_TO_WIN) return 0;

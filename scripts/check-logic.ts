@@ -30,6 +30,8 @@ import {
   formatMatchScoreLine,
   setWinProbability,
   matchWinProbability,
+  opponentWinProbability,
+  dualWinProbabilityLabel,
   totalAttempts,
   voiceHeardLine,
   voiceNeedNumber,
@@ -639,6 +641,32 @@ assert.equal(setWinProbability(0, 0, 15), 50);
 assert.equal(setWinProbability(14, 14, 15), 50);
 assert.equal(setWinProbability(15, 14, 15), 75);
 
+const evenHomePct = setWinProbability(0, 0, 25);
+const evenAwayPct = 100 - evenHomePct;
+assert.equal(evenHomePct, 50);
+assert.equal(evenAwayPct, 50);
+assert.equal(evenHomePct + evenAwayPct, 100);
+assert.equal(opponentWinProbability(evenHomePct), evenAwayPct);
+
+const leadingHomePct = setWinProbability(18, 12, 25);
+const leadingAwayPct = 100 - leadingHomePct;
+assert.equal(leadingHomePct > 50, true);
+assert.equal(leadingAwayPct < 50, true);
+assert.equal(leadingHomePct + leadingAwayPct, 100);
+assert.equal(opponentWinProbability(leadingHomePct), leadingAwayPct);
+assert.equal(leadingAwayPct, setWinProbability(12, 18, 25));
+
+const trailingHomePct = setWinProbability(12, 18, 25);
+const trailingAwayPct = 100 - trailingHomePct;
+assert.equal(trailingHomePct < 50, true);
+assert.equal(trailingAwayPct > 50, true);
+assert.equal(trailingHomePct + trailingAwayPct, 100);
+
+assert.equal(
+  dualWinProbabilityLabel("Home Club", "Opponent", leadingHomePct, leadingAwayPct),
+  `Home Club ${leadingHomePct}% vs Opponent ${leadingAwayPct}% chance of winning`
+);
+
 assert.equal(matchWinProbability(createEmptyScores()), 50);
 assert.equal(
   matchWinProbability(sanitizeScores({
@@ -662,6 +690,20 @@ assert.equal(
     set3: { home: 16, away: 25 },
   })),
   0
+);
+
+const matchLeadHomePct = matchWinProbability(sanitizeScores({
+  set1: { home: 25, away: 20 },
+  set2: { home: 25, away: 18 },
+}));
+const matchLeadAwayPct = 100 - matchLeadHomePct;
+assert.equal(matchLeadHomePct, 88);
+assert.equal(matchLeadAwayPct, 12);
+assert.equal(matchLeadHomePct + matchLeadAwayPct, 100);
+assert.equal(opponentWinProbability(matchLeadHomePct), 12);
+assert.equal(
+  dualWinProbabilityLabel("Home Club", "Opponent", matchLeadHomePct, matchLeadAwayPct),
+  "Home Club 88% vs Opponent 12% chance of winning"
 );
 
 const scoredSheet = sanitizeScores({

@@ -270,7 +270,7 @@ h1::before {
   justify-content: flex-start;
   gap: 8px;
   min-width: 0;
-  width: auto;
+  width: 100%;
   max-width: 100%;
   flex: 1 1 auto;
   flex-wrap: nowrap;
@@ -281,8 +281,9 @@ h1::before {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-width: 2.4em;
   min-height: 26px;
-  padding: 2px 8px;
+  padding: 2px 7px;
   border-radius: 999px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-subtle);
@@ -292,6 +293,15 @@ h1::before {
   letter-spacing: 0.01em;
   line-height: 1.2;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.av-win-pill-home {
+  margin-right: 1px;
+}
+
+.av-win-pill-away {
+  margin-left: 1px;
 }
 
 .av-win-pill-ahead {
@@ -1014,21 +1024,32 @@ h1::before {
 @media (max-width: 420px) {
   .av-scoreboard {
     display: grid;
-    grid-template-columns: minmax(0, max-content) auto minmax(0, max-content);
+    grid-template-columns: auto minmax(0, max-content) auto minmax(0, max-content) auto;
     grid-template-areas:
-      "home-name mid away-name"
-      "home-score mid away-score";
-    justify-content: start;
-    column-gap: 8px;
+      "home-win home-name mid away-name away-win"
+      "home-win home-score mid away-score away-win";
+    justify-content: space-between;
+    column-gap: 6px;
     row-gap: 2px;
     align-items: center;
-    width: auto;
-    max-width: calc(100% - 5.5rem);
+    width: 100%;
+    max-width: 100%;
   }
   .av-win-pill {
     min-height: 24px;
-    padding: 2px 7px;
+    min-width: 2.3em;
+    padding: 2px 6px;
     font-size: 11px;
+  }
+  .av-win-pill-home {
+    grid-area: home-win;
+    justify-self: start;
+    align-self: center;
+  }
+  .av-win-pill-away {
+    grid-area: away-win;
+    justify-self: end;
+    align-self: center;
   }
   .av-score-home-name {
     grid-area: home-name;
@@ -1052,12 +1073,12 @@ h1::before {
   }
   .av-score-mid { grid-area: mid; justify-self: center; }
   .av-scoreboard-match {
-    grid-template-areas: "home-name home-score mid away-score away-name";
-    grid-template-columns: minmax(0, max-content) auto auto auto minmax(0, max-content);
+    grid-template-areas: "home-win home-name home-score mid away-score away-name away-win";
+    grid-template-columns: auto minmax(0, max-content) auto auto auto minmax(0, max-content) auto;
   }
   .av-score-name {
     font-size: 0.86rem;
-    max-width: min(9.5rem, 38vw);
+    max-width: min(7.2rem, 28vw);
   }
   .av-score-btn { min-width: 28px; min-height: 28px; }
   .av-score-value { font-size: 1.1rem; }
@@ -1103,7 +1124,8 @@ h1::before {
   .av-court-header { gap: 6px; }
   .av-win-pill {
     min-height: 20px;
-    padding: 1px 6px;
+    min-width: 2.2em;
+    padding: 1px 5px;
     font-size: 10px;
   }
 }
