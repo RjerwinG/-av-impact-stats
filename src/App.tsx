@@ -177,19 +177,21 @@ const STAT_KEYS: StatKey[] = Object.keys(EMPTY_LINE) as StatKey[];
 
 const STAT_MENUS: Record<
   StatMenuKind,
-  { label: string; options: { key: StatKey; label: string }[] }
+  { label: string; acronym: string; options: { key: StatKey; label: string }[] }
 > = {
   attack: {
     label: "Attack",
+    acronym: "ATK",
     options: [
       { key: "kills", label: "Kill" },
-      { key: "errors", label: "Attack Error" },
       { key: "inPlay", label: "In-Play" },
       { key: "assists", label: "Assist" },
+      { key: "errors", label: "Error" },
     ],
   },
   defense: {
     label: "Defense / Net",
+    acronym: "DEF",
     options: [
       { key: "digs", label: "Dig" },
       { key: "blocks", label: "+1 Block" },
@@ -199,6 +201,7 @@ const STAT_MENUS: Record<
   },
   receive: {
     label: "Serve Receive",
+    acronym: "SR",
     options: [
       { key: "sr3", label: "3 – Perfect (setter has all options)" },
       { key: "sr2", label: "2 – Good (setter has limited options)" },
@@ -208,6 +211,7 @@ const STAT_MENUS: Record<
   },
   serve: {
     label: "Serving",
+    acronym: "SRV",
     options: [
       { key: "serveInPlay", label: "Serve In" },
       { key: "aces", label: "Ace" },
@@ -227,6 +231,13 @@ function categorySummary(kind: StatMenuKind, line: StatLine): string {
     return `Pass ${formatPassRating(line)} · SRE ${line.sre}`;
   }
   return `In ${line.serveInPlay} · Ace ${line.aces} · SE ${line.serveErrors}`;
+}
+
+function categoryShortSummary(kind: StatMenuKind, line: StatLine): string {
+  if (kind === "attack") return `K${line.kills}`;
+  if (kind === "defense") return `D${line.digs}`;
+  if (kind === "receive") return formatPassRating(line);
+  return `A${line.aces}`;
 }
 
 function sanitizeLine(raw: unknown): StatLine {
@@ -2572,43 +2583,28 @@ export default function App() {
         aria-expanded={open}
         aria-label={`${menu.label} for ${player.name}`}
         onClick={(event) => toggleStatMenu(kind, player.id, event.currentTarget, 220)}
+        title={`${menu.label}: ${categorySummary(kind, line)}`}
         style={{
           ...tapButtonStyle(kind === "attack" ? "kills" : kind === "defense" ? "blocks" : kind === "receive" ? "sr3" : "serveInPlay"),
-          alignItems: "stretch",
-          padding: "8px 10px",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: "4px 2px",
+          minHeight: 44,
+          width: "100%",
         }}
       >
+        <span className="av-stat-acronym">{menu.acronym}</span>
+        <span className="av-stat-full">{menu.label}</span>
         <span
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 6,
-            width: "100%",
-          }}
-        >
-          <span
-            style={{
-              fontSize: theme.font.body2.fontSize,
-              fontWeight: theme.weight.semibold,
-              lineHeight: "1.1",
-            }}
-          >
-            {menu.label}
-          </span>
-          <span aria-hidden="true" style={{ color: theme.text.secondary, fontSize: 11 }}>
-            ▾
-          </span>
-        </span>
-        <span
+          className="av-stat-summary"
           style={{
             fontFamily: theme.font.mono,
             fontSize: theme.font.caption.fontSize,
             color: theme.text.secondary,
-            textAlign: "left",
+            textAlign: "center",
           }}
         >
-          {categorySummary(kind, line)}
+          {categoryShortSummary(kind, line)}
         </span>
       </button>
     );
@@ -3335,7 +3331,7 @@ export default function App() {
               }}
             >
               <div>In Game ({onCourtPlayers.length}/{MAX_ON_COURT})</div>
-              <div style={{ textAlign: "center" }}>Attack</div>
+              <div style={{ textAlign: "center" }}>ATK</div>
               <div
                 style={{
                   textAlign: "center",
@@ -3343,7 +3339,7 @@ export default function App() {
                   paddingLeft: 8,
                 }}
               >
-                Defense / Net
+                DEF
               </div>
               <div
                 style={{
@@ -3352,7 +3348,7 @@ export default function App() {
                   paddingLeft: 8,
                 }}
               >
-                Serve Receive
+                SR
               </div>
               <div
                 style={{
@@ -3361,7 +3357,7 @@ export default function App() {
                   paddingLeft: 8,
                 }}
               >
-                Serving
+                SRV
               </div>
               <div style={{ textAlign: "right" }}>Hit %</div>
             </div>
@@ -3671,7 +3667,7 @@ export default function App() {
               lead: "Attack",
               title: "Attack outcomes (auto-updates Total Attempts & Hit %)",
               detail:
-                "Tap Attack, then Kill for an immediate point, Attack Error for out/net/blocked, In-Play when the opponent digs and the rally continues, or Assist when a set or pass leads directly to a teammate kill. Every Kill, Attack Error, or In-Play counts +1 Total Attempt automatically.",
+                "Tap Attack, then Kill for an immediate point, In-Play when the opponent digs and the rally continues, Assist when a set or pass leads directly to a teammate kill, or Error for out/net/blocked. Every Kill, In-Play, or Error counts +1 Total Attempt automatically.",
             },
             {
               lead: "Ast",

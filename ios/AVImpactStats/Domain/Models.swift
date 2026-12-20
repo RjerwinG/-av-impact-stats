@@ -296,6 +296,15 @@ enum StatCategory: String, Equatable, CaseIterable {
         }
     }
 
+    var acronym: String {
+        switch self {
+        case .attack: return "ATK"
+        case .defense: return "DEF"
+        case .receive: return "SR"
+        case .serve: return "SRV"
+        }
+    }
+
     var menuTitle: String {
         switch self {
         case .attack: return "Attack"
@@ -310,9 +319,9 @@ enum StatCategory: String, Equatable, CaseIterable {
         case .attack:
             return [
                 (.kills, "Kill"),
-                (.errors, "Attack Error"),
                 (.inPlay, "In-Play"),
                 (.assists, "Assist"),
+                (.errors, "Error"),
             ]
         case .defense:
             return [
