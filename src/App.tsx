@@ -2659,6 +2659,7 @@ export default function App() {
     const matchTotals = sumLines(players.map((p: Player) => getPlayerLineForView(p.id, "match")));
     const matchTa = totalAttempts(matchTotals);
     const opponent = opponentFromLabel(matchLabel, club.clubName);
+    const filename = pdfFilename("volleyball", opponent);
     const summaryScore = `Kills ${matchTotals.kills} \u00b7 Hit % ${formatHitPct(matchTotals.kills, matchTotals.errors, matchTa)} \u00b7 Digs ${matchTotals.digs} \u00b7 Aces ${matchTotals.aces}`;
     const pdfScore = hasRecordedScore(scores) ? `${formatMatchScoreLine(scores)} \u00b7 ${summaryScore}` : summaryScore;
     const connectionTable = (title: string, view: SetView): PdfTable | null => {
@@ -2674,7 +2675,7 @@ export default function App() {
       .map((sid: SetId) => connectionTable(`Setter -> Hitter - ${SET_LABELS[sid]}`, sid))
       .filter((table): table is PdfTable => table !== null);
     void saveStatPdf({
-      filename: pdfFilename("volleyball", opponent),
+      filename,
       sportLabel: "Volleyball",
       clubName: club.clubName,
       opponent,
@@ -2687,7 +2688,7 @@ export default function App() {
         ...(matchConnections ? [matchConnections, ...setConnections] : []),
       ],
     })
-      .then((how) => setPdfNote(how === "shared" ? "Share sheet opened." : "PDF saved to this device."))
+      .then((how) => setPdfNote(how === "shared" ? "Share sheet opened." : `PDF saved to your device. ${filename}`))
       .catch(() => setPdfNote("Couldn't save the PDF."));
   };
 

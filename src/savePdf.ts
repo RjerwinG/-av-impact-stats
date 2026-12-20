@@ -33,14 +33,30 @@ function inkFor(rgb: [number, number, number]): [number, number, number] {
   return luma > 0.62 ? [16, 36, 63] : [255, 255, 255];
 }
 
+export function safePdfFilename(filename: string): string {
+  const trimmed = filename.trim() || "impact-stats.pdf";
+  const withoutExt = trimmed.replace(/\.pdf$/i, "");
+  const safe = withoutExt
+    .replace(/[^a-zA-Z0-9._-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^[-.]+|[-.]+$/g, "")
+    .slice(0, 80) || "impact-stats";
+  return `${safe}.pdf`;
+}
+
 export function pdfFilename(sport: string, opponent: string): string {
   const day = new Date().toISOString().slice(0, 10);
+  const sportSlug = sport
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 24) || "sport";
   const slug = opponent
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 40) || "opponent";
-  return `impact-stats-${sport}-${slug}-${day}.pdf`;
+  return safePdfFilename(`impact-stats-${sportSlug}-${slug}-${day}.pdf`);
 }
 
 export function opponentFromLabel(label: string, clubName: string): string {
@@ -170,23 +186,63 @@ function downloadBlob(blob: Blob, filename: string): void {
   document.body.appendChild(link);
   link.click();
   link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2500);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-export async function saveStatPdf(request: PdfRequest): Promise<"shared" | "downloaded"> {
+function isDesktopBrowser(): boolean {
+  if (typeof navigator === "undefined") return true;
+  const ua = navigator.userAgent;
+  if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua)) return false;
+  if (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) return false;
+  return true;
+}
+
+function isIosDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  if (/iPad|iPhone|iPod/.test(navigator.userAgent)) return true;
+  return navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
+}
+
+function isStandaloneDisplay(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const nav = navigator as Navigator & { standalone?: boolean };
+  if (nav.standalone === true) return true;
+  return typeof window !== "undefined" && window.matchMedia("(display-mode: standalone)").matches;
+}
+
+export function shouldShareStatPdf(explicitShare = false): boolean {
+  if (typeof navigator === "undefined" || typeof navigator.share !== "function") return false;
+  if (isDesktopBrowser()) return false;
+  if (explicitShare) return true;
+  return isIosDevice() && isStandaloneDisplay();
+}
+
+export interface SavePdfOptions {
+  share?: boolean;
+}
+
+export async function saveStatPdf(
+  request: PdfRequest,
+  options: SavePdfOptions = {}
+): Promise<"shared" | "downloaded"> {
+  const filename = safePdfFilename(request.filename);
   const doc = buildStatPdf(request);
   const blob = doc.output("blob");
-  const file = new File([blob], request.filename, { type: "application/pdf" });
   const nav = navigator as Navigator & { canShare?: (data: ShareData) => boolean };
-  if (typeof nav.canShare === "function" && nav.canShare({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file], title: "Impact Stats", text: `${request.clubName} vs ${request.opponent}` });
-      return "shared";
-    } catch (error) {
-      const name = error && typeof error === "object" && "name" in error ? String(error.name) : "";
-      if (name === "AbortError") return "shared";
+
+  if (shouldShareStatPdf(options.share === true)) {
+    const file = new File([blob], filename, { type: "application/pdf" });
+    if (typeof nav.canShare !== "function" || nav.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: "Impact Stats", text: `${request.clubName} vs ${request.opponent}` });
+        return "shared";
+      } catch (error) {
+        const name = error && typeof error === "object" && "name" in error ? String(error.name) : "";
+        if (name === "AbortError") return "shared";
+      }
     }
   }
-  downloadBlob(blob, request.filename);
+
+  downloadBlob(blob, filename);
   return "downloaded";
 }

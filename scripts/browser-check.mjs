@@ -36,7 +36,7 @@ const browser = await chromium.launch({
 const pageErrors = [];
 try {
   await mkdir(outDir, { recursive: true });
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, acceptDownloads: true });
   page.on("pageerror", (error) => pageErrors.push(String(error)));
 
   await page.addInitScript(() => {
@@ -178,14 +178,19 @@ try {
     page.getByRole("button", { name: "Save PDF" }).click(),
   ]);
   assert(download.suggestedFilename().endsWith(".pdf"), `pdf name ${download.suggestedFilename()}`);
+  assert(download.suggestedFilename().includes("volleyball"), `volleyball pdf name ${download.suggestedFilename()}`);
   const pdfPath = await download.path();
   assert(pdfPath, "pdf download missing");
   const { readFile } = await import("node:fs/promises");
   const pdfBytes = await readFile(pdfPath);
-  assert(pdfBytes.subarray(0, 4).toString() === "%PDF", "download is not a pdf");
+  assert(pdfBytes.length > 0, "pdf download was empty");
+  assert(pdfBytes.subarray(0, 5).toString() === "%PDF-", "download is not a pdf");
   const pdfText = pdfBytes.toString("latin1");
   assert(pdfText.includes("Sets 1"), `pdf missing match score: ${pdfText.slice(0, 400)}`);
   assert(pdfText.includes("Set 1 2"), "pdf missing set 1 score");
+  await page.getByRole("status").filter({ hasText: "PDF saved to your device." }).waitFor();
+  const volleyballNote = await page.getByRole("status").filter({ hasText: "PDF saved to your device." }).innerText();
+  assert(volleyballNote.includes(download.suggestedFilename()), `volleyball save note ${volleyballNote}`);
 
   await page.evaluate(() => {
     const raw = window.localStorage.getItem("av-impact-stats-v1");
@@ -389,6 +394,21 @@ try {
   assert((await homeScore.innerText()) === "2", `home score ${await homeScore.innerText()}`);
   await page.locator(".bb-opp").getByRole("button", { name: "+2", exact: true }).click();
   assert((await page.locator(".bb-live-score strong").nth(1).innerText()) === "2", "opponent score did not increase");
+
+  const [bbDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Save PDF" }).click(),
+  ]);
+  assert(bbDownload.suggestedFilename().endsWith(".pdf"), `basketball pdf name ${bbDownload.suggestedFilename()}`);
+  assert(bbDownload.suggestedFilename().includes("basketball"), `basketball pdf name ${bbDownload.suggestedFilename()}`);
+  const bbPdfPath = await bbDownload.path();
+  assert(bbPdfPath, "basketball pdf download missing");
+  const bbPdfBytes = await readFile(bbPdfPath);
+  assert(bbPdfBytes.length > 0, "basketball pdf download was empty");
+  assert(bbPdfBytes.subarray(0, 5).toString() === "%PDF-", "basketball download is not a pdf");
+  await page.getByRole("status").filter({ hasText: "PDF saved to your device." }).waitFor();
+  const basketballNote = await page.getByRole("status").filter({ hasText: "PDF saved to your device." }).innerText();
+  assert(basketballNote.includes(bbDownload.suggestedFilename()), `basketball save note ${basketballNote}`);
 
   assert(pageErrors.length === 0, `page errors: ${pageErrors.join(" | ")}`);
   console.log("browser checks passed");
