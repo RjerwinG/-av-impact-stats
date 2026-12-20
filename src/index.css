@@ -642,6 +642,8 @@ h1::before {
   position: fixed;
   z-index: 40;
   width: min(320px, calc(100vw - 16px));
+  max-height: min(80vh, calc(100dvh - 16px));
+  overflow: auto;
   padding: 6px;
   border-radius: 10px;
   border: 1px solid var(--border-default);
@@ -649,11 +651,16 @@ h1::before {
   box-shadow: 0 8px 24px rgba(16, 36, 63, 0.18);
   display: grid;
   gap: 4px;
+  font-size: 1.2em;
 }
 
 .av-blk-menu,
 .av-stat-menu {
-  width: min(280px, calc(100vw - 16px));
+  width: min(312px, calc(100vw - 16px));
+}
+
+.av-sr-menu {
+  width: min(352px, calc(100vw - 16px));
 }
 
 .av-category-cell {
@@ -754,7 +761,7 @@ h1::before {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 40px;
+  min-height: 48px;
   padding: 6px 8px;
   border-radius: 8px;
   border: 1px solid var(--border-subtle);
@@ -763,7 +770,15 @@ h1::before {
   text-align: left;
   cursor: pointer;
   font-weight: 650;
+  font-size: 1em;
+  line-height: 1.25;
   touch-action: manipulation;
+}
+
+.av-sr-option span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .av-sheet-actions {
@@ -834,6 +849,31 @@ h1::before {
   margin: 0 0 8px;
 }
 
+.av-sub-modal {
+  font-size: 1.2em;
+}
+
+.av-sub-modal h2 {
+  font-size: 1.5em;
+  line-height: 1.25;
+}
+
+.av-sub-modal p,
+.av-sub-modal .sub-list li,
+.av-sub-modal .btn {
+  font-size: 1em;
+}
+
+.av-sub-modal .btn {
+  min-height: 40px;
+  white-space: normal;
+}
+
+.av-sub-modal .sub-list span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .av-import-list {
   margin: 8px 0;
   padding-left: 18px;
@@ -899,6 +939,8 @@ h1::before {
 .av-sr-option span:last-child {
   font-family: var(--font-mono);
   font-weight: 700;
+  font-size: 1em;
+  flex: 0 0 auto;
 }
 
 @media (max-width: 800px) {

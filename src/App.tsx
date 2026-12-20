@@ -263,8 +263,11 @@ function sanitizeHistory(raw: unknown): HistoryEntry[] {
   );
 }
 
+const LEGACY_DEFAULT_P1_NAME = "Mikaela Rae Garcia";
+const DEFAULT_P1_NAME = "Rae Garcia";
+
 const DEFAULT_PLAYERS: Player[] = [
-  { id: "p1", number: "1", name: "Mikaela Rae Garcia", onCourt: true },
+  { id: "p1", number: "1", name: DEFAULT_P1_NAME, onCourt: true },
   { id: "p2", number: "2", name: "Sa’mya Ritchie", onCourt: true },
   { id: "p3", number: "3", name: "Khloe Holeman", onCourt: true },
   { id: "p4", number: "4", name: "Bailey Lewis", onCourt: true },
@@ -486,6 +489,34 @@ function hitPctTone(
 
 function playerTag(p: Player): string {
   return p.number ? `#${p.number} ${p.name}` : p.name;
+}
+
+function formatOnCourtName(name: string): string {
+  const trimmed = name.trim();
+  const parts = trimmed.split(/\s+/).filter(Boolean);
+  if (parts.length < 2) return trimmed;
+  const first = parts[0];
+  const last = parts[parts.length - 1];
+  return `${first} ${last[0].toUpperCase()}.`;
+}
+
+function onCourtPlayerTag(p: Player): string {
+  const shown = formatOnCourtName(p.name);
+  if (!p.number) return shown;
+  return shown ? `#${p.number} ${shown}` : `#${p.number}`;
+}
+
+function migrateSavedPlayers(raw: unknown): Player[] {
+  if (!Array.isArray(raw)) return DEFAULT_PLAYERS;
+  return raw.map((item) => {
+    if (!item || typeof item !== "object") return item as Player;
+    const player = item as Player;
+    const isPlayerOne = player.id === "p1" || String(player.number ?? "") === "1";
+    if (isPlayerOne && player.name === LEGACY_DEFAULT_P1_NAME) {
+      return { ...player, name: DEFAULT_P1_NAME };
+    }
+    return player;
+  });
 }
 
 const PLAYER_COLORS: string[] = [
@@ -1272,7 +1303,7 @@ export default function App() {
     typeof SAVED?.activeView === "string" ? (SAVED.activeView as SetView) : "set1"
   );
   const [players, setPlayers] = useState<Player[]>(
-    Array.isArray(SAVED?.players) ? (SAVED.players as Player[]) : DEFAULT_PLAYERS
+    Array.isArray(SAVED?.players) ? migrateSavedPlayers(SAVED.players) : DEFAULT_PLAYERS
   );
   const [stats, setStats] = useState<StatsBySet>(() => {
     const s = SAVED?.stats;
@@ -1838,7 +1869,7 @@ export default function App() {
     setStatMenu((prev) => {
       if (prev?.kind === kind && prev.playerId === playerId) return null;
       const rect = anchor.getBoundingClientRect();
-      const width = Math.min(kind === "receive" ? 320 : 280, window.innerWidth - 16);
+      const width = Math.min(kind === "receive" ? 352 : 312, window.innerWidth - 16);
       let left = rect.left;
       if (left + width > window.innerWidth - 8) left = window.innerWidth - width - 8;
       if (left < 8) left = 8;
@@ -2135,7 +2166,7 @@ export default function App() {
       const saved = JSON.parse(raw) as Record<string, unknown>;
       if (typeof saved.matchLabel === "string") setMatchLabel(saved.matchLabel);
       if (typeof saved.activeView === "string") setActiveView(saved.activeView as SetView);
-      if (Array.isArray(saved.players)) setPlayers(saved.players as Player[]);
+      if (Array.isArray(saved.players)) setPlayers(migrateSavedPlayers(saved.players));
       let restoredStats = stats;
       if (saved.stats && typeof saved.stats === "object") {
         restoredStats = createEmptyStats();
@@ -2154,7 +2185,7 @@ export default function App() {
       const restoredScores = saved.scores !== undefined ? sanitizeScores(saved.scores) : scores;
       const restoredLabel = typeof saved.matchLabel === "string" ? saved.matchLabel : matchLabel;
       const restoredView = typeof saved.activeView === "string" ? (saved.activeView as SetView) : activeView;
-      const restoredPlayers = Array.isArray(saved.players) ? (saved.players as Player[]) : players;
+      const restoredPlayers = Array.isArray(saved.players) ? migrateSavedPlayers(saved.players) : players;
       setHistory(restoredHistory);
       setSwearCount(restoredTally);
       setScores(restoredScores);
@@ -2582,7 +2613,7 @@ export default function App() {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`${menu.label} for ${player.name}`}
-        onClick={(event) => toggleStatMenu(kind, player.id, event.currentTarget, 220)}
+        onClick={(event) => toggleStatMenu(kind, player.id, event.currentTarget, 280)}
         title={`${menu.label}: ${categorySummary(kind, line)}`}
         style={{
           ...tapButtonStyle(kind === "attack" ? "kills" : kind === "defense" ? "blocks" : kind === "receive" ? "sr3" : "serveInPlay"),
@@ -3398,7 +3429,7 @@ export default function App() {
                         fontSize: theme.font.body2.fontSize,
                       }}
                     >
-                      {playerTag(player)}
+                      {onCourtPlayerTag(player)}
                     </div>
                     <div style={{ marginTop: 4 }}>
                       <button
@@ -4073,7 +4104,7 @@ export default function App() {
       {subOutPlayer ? (
         <div className="av-modal-back" role="presentation" onClick={() => setSubOutModalId(null)}>
           <div
-            className="av-modal"
+            className="av-modal av-sub-modal"
             role="dialog"
             aria-modal="true"
             aria-labelledby="sub-out-title"
@@ -4154,4 +4185,6 @@ export {
   formatServePct,
   hitPctTone,
   totalAttempts,
+  formatOnCourtName,
+  migrateSavedPlayers,
 };

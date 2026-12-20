@@ -59,7 +59,7 @@ try {
   assert(sportStyle.color === "rgb(255, 255, 255)", `sport dropdown color ${sportStyle.color}`);
   assert(sportStyle.backgroundImage.includes("svg"), "sport dropdown chevron missing");
   const names = [
-    "Mikaela Rae Garcia",
+    "Rae Garcia",
     "Sa\u2019mya Ritchie",
     "Khloe Holeman",
     "Bailey Lewis",
@@ -74,6 +74,46 @@ try {
   for (const name of names) {
     assert((await page.getByText(name).count()) > 0, `missing player ${name}`);
   }
+  const courtNames = [
+    "#1 Rae G.",
+    "#2 Sa\u2019mya R.",
+    "#3 Khloe H.",
+    "#4 Bailey L.",
+    "#5 Brenna M.",
+    "#6 Aubrey H.",
+  ];
+  const lineup = page.locator(".av-board");
+  for (const name of courtNames) {
+    assert((await lineup.getByText(name, { exact: true }).count()) > 0, `missing on-court name ${name}`);
+  }
+  assert((await lineup.getByText("Rae Garcia").count()) === 0, "full player #1 name still shown on court");
+  assert((await lineup.getByText("Khloe Holeman").count()) === 0, "full Khloe name still shown on court");
+
+  await page.evaluate(() => {
+    const raw = window.localStorage.getItem("av-impact-stats-v1");
+    const data = raw ? JSON.parse(raw) : { players: [], stats: {} };
+    data.players = (data.players || []).map((player) =>
+      player.id === "p1" ? { ...player, name: "Mikaela Rae Garcia" } : player
+    );
+    data.stats = data.stats || {};
+    data.stats.set1 = data.stats.set1 || {};
+    data.stats.set1.p1 = { ...(data.stats.set1.p1 || {}), kills: 2 };
+    window.localStorage.setItem("av-impact-stats-v1", JSON.stringify(data));
+  });
+  await page.reload({ waitUntil: "networkidle" });
+  await page.locator(".av-board").getByText("#1 Rae G.", { exact: true }).waitFor();
+  await page.waitForFunction(() => {
+    const raw = window.localStorage.getItem("av-impact-stats-v1");
+    if (!raw) return false;
+    const data = JSON.parse(raw);
+    return data.players?.find((player) => player.id === "p1")?.name === "Rae Garcia";
+  });
+  const migrated = JSON.parse(await page.evaluate(() => window.localStorage.getItem("av-impact-stats-v1")));
+  assert(migrated.players.find((player) => player.id === "p1")?.name === "Rae Garcia", "legacy player #1 name was not migrated");
+  assert(migrated.stats.set1.p1.kills === 2, `legacy save lost kills ${migrated.stats?.set1?.p1?.kills}`);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload({ waitUntil: "networkidle" });
+  await page.getByRole("heading", { name: "Impact Stats", level: 1 }).waitFor();
 
   const voice = page.locator(".av-voice-btn");
   assert((await voice.innerText()).includes("Voice: Off"), "voice button missing");
@@ -103,9 +143,14 @@ try {
   const serveBox = await portraitRows.nth(0).getByRole("button", { name: /^Serving for / }).boundingBox();
   assert(attackBox && defenseBox && receiveBox && serveBox, "portrait category squares missing");
   assert(Math.abs(attackBox.y - defenseBox.y) < 4 && Math.abs(defenseBox.y - receiveBox.y) < 4 && Math.abs(receiveBox.y - serveBox.y) < 4, "portrait categories are not in one row");
-  const portraitRow = page.locator(".av-board-row").filter({ hasText: "Mikaela Rae Garcia" });
+  const portraitRow = page.locator(".av-board-row").filter({ hasText: "Rae G." });
   await portraitRow.getByRole("button", { name: /^Attack for / }).click();
-  await page.getByRole("menu", { name: /Attack for Mikaela/ }).waitFor();
+  const portraitAttackMenu = page.getByRole("menu", { name: /Attack for Rae Garcia/ });
+  await portraitAttackMenu.waitFor();
+  const portraitMenuSize = await portraitAttackMenu.locator(".av-sr-option").first().evaluate((el) => getComputedStyle(el).fontSize);
+  assert(portraitMenuSize === "19.2px", `portrait attack menu font ${portraitMenuSize}`);
+  const portraitMenuBox = await portraitAttackMenu.boundingBox();
+  assert(portraitMenuBox && portraitMenuBox.x >= 0 && portraitMenuBox.x + portraitMenuBox.width <= 394, `portrait attack menu overflow ${JSON.stringify(portraitMenuBox)}`);
   await page.screenshot({ path: `${outDir}/av-impact-portrait-attack-dropdown.png`, fullPage: false });
   await page.keyboard.press("Escape");
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -160,27 +205,28 @@ try {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.screenshot({ path: `${outDir}/av-impact-desktop.png`, fullPage: false });
 
-  const mikaela = page.locator(".av-board-row").filter({ hasText: "Mikaela Rae Garcia" });
+  const mikaela = page.locator(".av-board-row").filter({ hasText: "Rae G." });
   await mikaela.getByRole("button", { name: /^Attack for / }).click();
-  await page.getByRole("menu", { name: /Attack for Mikaela/ }).waitFor();
+  await page.getByRole("menu", { name: /Attack for Rae Garcia/ }).waitFor();
   await page.screenshot({ path: `${outDir}/av-impact-attack-dropdown.png`, fullPage: false });
   await page.getByRole("menuitem", { name: /^Kill/ }).click();
   assert((await categorySummary(mikaela, "Attack")).includes("K1"), "kill did not increment");
   assert((await mikaela.innerText()).includes("1.000"), "hit % did not update");
 
   await page.reload({ waitUntil: "networkidle" });
-  const mikaelaAgain = page.locator(".av-board-row").filter({ hasText: "Mikaela Rae Garcia" });
+  const mikaelaAgain = page.locator(".av-board-row").filter({ hasText: "Rae G." });
   assert((await categorySummary(mikaelaAgain, "Attack")).includes("K1"), "kill did not persist");
   const saved = await page.evaluate(() => window.localStorage.getItem("av-impact-stats-v1"));
   assert(saved, "localStorage missing");
   const data = JSON.parse(saved);
   assert(data.stats.set1.p1.kills === 1, `saved kills ${data.stats?.set1?.p1?.kills}`);
   assert(data.history.at(-1).stat === "kills", "history missing kill");
-  assert(data.history.at(-1).playerLabel === "#1 Mikaela Rae Garcia", "history label changed");
+  assert(data.history.at(-1).playerLabel === "#1 Rae Garcia", "history label changed");
+  assert(data.players.find((player) => player.id === "p1")?.name === "Rae Garcia", "saved player #1 name changed");
 
   await page.getByRole("button", { name: /Export Match CSV/ }).click();
   const csv = await page.locator(".code-block").innerText();
-  assert(csv.includes("Mikaela Rae Garcia,1,On Court,1,"), "csv missing the kill");
+  assert(csv.includes("Rae Garcia,1,On Court,1,"), "csv missing the kill");
   await page.getByRole("button", { name: "Copy CSV" }).click();
   await page.getByRole("button", { name: "Copied CSV" }).waitFor();
 
@@ -210,29 +256,29 @@ try {
     window.localStorage.setItem("av-impact-stats-v1", JSON.stringify(data));
   });
   await page.reload({ waitUntil: "networkidle" });
-  const legacyRow = page.locator(".av-board-row").filter({ hasText: "Mikaela Rae Garcia" });
+  const legacyRow = page.locator(".av-board-row").filter({ hasText: "Rae G." });
   assert((await categorySummary(legacyRow, "Attack")).includes("K1"), "legacy save lost the kill");
   assert((await page.locator(".av-scoreboard .av-score-value").nth(0).innerText()) === "0", "legacy save did not default home score");
-  const mikaelaReloaded = page.locator(".av-board-row").filter({ hasText: "Mikaela Rae Garcia" });
+  const mikaelaReloaded = page.locator(".av-board-row").filter({ hasText: "Rae G." });
 
   await page.getByRole("button", { name: /Undo/ }).click();
   assert((await categorySummary(mikaelaReloaded, "Attack")).includes("K0"), "undo failed");
   await page.reload({ waitUntil: "networkidle" });
-  const afterUndo = page.locator(".av-board-row").filter({ hasText: "Mikaela Rae Garcia" });
+  const afterUndo = page.locator(".av-board-row").filter({ hasText: "Rae G." });
   assert((await categorySummary(afterUndo, "Attack")).includes("K0"), "undo did not persist");
 
   await recordCategoryStat(page, afterUndo, "Attack", "Kill");
   await page.getByRole("button", { name: "S-2" }).click();
   await recordCategoryStat(page, afterUndo, "Defense / Net", "Dig");
   await page.reload({ waitUntil: "networkidle" });
-  const onSet2 = page.locator(".av-board-row").filter({ hasText: "Mikaela Rae Garcia" });
+  const onSet2 = page.locator(".av-board-row").filter({ hasText: "Rae G." });
   assert((await categorySummary(onSet2, "Defense / Net")).includes("D1"), "set 2 dig missing");
   assert((await categorySummary(onSet2, "Attack")).includes("K0"), "set 2 showed set 1 kill");
   await page.getByRole("button", { name: "S-1" }).click();
   assert((await categorySummary(onSet2, "Attack")).includes("K1"), "set 1 kill missing after set change");
 
-  const bailey = page.locator(".av-board-row").filter({ hasText: "Bailey Lewis" });
-  const khloe = page.locator(".av-board-row").filter({ hasText: "Khloe Holeman" });
+  const bailey = page.locator(".av-board-row").filter({ hasText: "Bailey L." });
+  const khloe = page.locator(".av-board-row").filter({ hasText: "Khloe H." });
   await recordCategoryStat(page, bailey, "Attack", "Assist");
   await recordCategoryStat(page, khloe, "Attack", "Kill");
   await page.getByRole("heading", { name: /Setter → Hitter/ }).waitFor();
@@ -262,11 +308,18 @@ try {
   await page.getByRole("button", { name: "S-1" }).click();
 
   await onSet2.getByRole("button", { name: "Sub Out" }).click();
-  await page.getByRole("dialog", { name: "Choose a sub" }).getByRole("button", { name: "Sub In" }).first().click();
+  const subDialog = page.getByRole("dialog", { name: "Choose a sub" });
+  await subDialog.waitFor();
+  const subTitleSize = await subDialog.locator("h2").evaluate((el) => getComputedStyle(el).fontSize);
+  const subBodySize = await subDialog.locator("p").evaluate((el) => getComputedStyle(el).fontSize);
+  assert(subBodySize === "19.2px", `sub out body font ${subBodySize}`);
+  assert(Number.parseFloat(subTitleSize) >= 28, `sub out title font ${subTitleSize}`);
+  await page.screenshot({ path: `${outDir}/av-impact-sub-out-popup.png`, fullPage: false });
+  await subDialog.getByRole("button", { name: "Sub In" }).first().click();
   await page.reload({ waitUntil: "networkidle" });
   const board = page.locator(".av-board");
-  assert((await board.getByText("Leila Parkhurst").count()) > 0, "sub did not bring Leila on court");
-  assert((await board.getByText("Mikaela Rae Garcia").count()) === 0, "Mikaela still on court");
+  assert((await board.getByText("Leila P.").count()) > 0, "sub did not bring Leila on court");
+  assert((await board.getByText("Rae G.").count()) === 0, "Rae still on court");
 
   await page.getByRole("button", { name: /Voice/ }).click();
   await page.waitForFunction(() => {
@@ -342,8 +395,8 @@ try {
     "blank roster had player info"
   );
   const volleyRaw = await page.evaluate(() => window.localStorage.getItem("av-impact-stats-v1"));
-  assert(volleyRaw.includes("Mikaela Rae Garcia"), "volleyball roster changed");
-  assert((await page.locator(".bb-sheet").getByText("Mikaela Rae Garcia").count()) === 0, "volleyball name leaked into basketball");
+  assert(volleyRaw.includes("Rae Garcia"), "volleyball roster changed");
+  assert((await page.locator(".bb-sheet").getByText("Rae Garcia").count()) === 0, "volleyball name leaked into basketball");
 
   const cards = page.locator(".bb-card");
   const benchRows = page.locator(".bb-bench-row");

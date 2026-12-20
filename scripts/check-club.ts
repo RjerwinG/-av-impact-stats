@@ -58,7 +58,7 @@ assert.equal(read.plans[1].bySet.set1?.p4?.digs, 2);
 const bad = readMatchFile("{", roster, "set1");
 assert.match(bad.error || "", /JSON/);
 
-const csv = readMatchFile("#,Player,K\n1,Mikaela Rae Garcia,4\n", roster, "set1");
+const csv = readMatchFile("#,Player,K\n1,Rae Garcia,4\n", roster, "set1");
 assert.equal(csv.plans.length, 1);
 assert.equal(csv.plans[0].bySet.set1?.p1?.kills, 4);
 

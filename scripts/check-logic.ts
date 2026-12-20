@@ -32,6 +32,8 @@ import {
   voiceHeardLine,
   voiceNeedNumber,
   voiceReceivePrompt,
+  formatOnCourtName,
+  migrateSavedPlayers,
 } from "../src/App";
 
 assert.equal(STORAGE_KEY, "av-impact-stats-v1");
@@ -48,7 +50,37 @@ assert.deepEqual(
   DEFAULT_PLAYERS.map((player) => player.onCourt),
   [true, true, true, true, true, true, false, false, false, false, false]
 );
-assert.equal(DEFAULT_PLAYERS[0].name, "Mikaela Rae Garcia");
+assert.equal(DEFAULT_PLAYERS[0].name, "Rae Garcia");
+assert.equal(formatOnCourtName("Mikaela Rae Garcia"), "Mikaela G.");
+assert.equal(formatOnCourtName("Khloe Holley"), "Khloe H.");
+assert.equal(formatOnCourtName("Sa'mya Russell"), "Sa'mya R.");
+assert.equal(formatOnCourtName("Rae Garcia"), "Rae G.");
+assert.equal(formatOnCourtName("Khloe"), "Khloe");
+assert.equal(formatOnCourtName(""), "");
+assert.equal(formatOnCourtName("  Khloe   Holley  "), "Khloe H.");
+assert.equal(formatOnCourtName("  Rae  "), "Rae");
+assert.deepEqual(VOICE_NICKNAMES.p1.includes("rae"), true);
+assert.deepEqual(VOICE_NICKNAMES.p1.includes("mikaela"), true);
+assert.deepEqual(VOICE_NICKNAMES.p1.includes("mikey"), true);
+assert.equal(
+  migrateSavedPlayers([
+    { id: "p1", number: "1", name: "Mikaela Rae Garcia", onCourt: true },
+    { id: "p2", number: "2", name: "Sa\u2019mya Ritchie", onCourt: true },
+  ])[0].name,
+  "Rae Garcia"
+);
+assert.equal(
+  migrateSavedPlayers([{ id: "custom-1", number: "1", name: "Mikaela Rae Garcia", onCourt: true }])[0].name,
+  "Rae Garcia"
+);
+assert.equal(
+  migrateSavedPlayers([{ id: "p1", number: "1", name: "Custom Name", onCourt: true }])[0].name,
+  "Custom Name"
+);
+assert.equal(
+  migrateSavedPlayers([{ id: "p1", number: "1", name: "Rae Garcia", onCourt: true }])[0].name,
+  "Rae Garcia"
+);
 assert.equal(DEFAULT_PLAYERS[1].name, "Sa\u2019mya Ritchie");
 assert.equal(DEFAULT_PLAYERS[2].name, "Khloe Holeman");
 assert.equal(DEFAULT_PLAYERS[3].name, "Bailey Lewis");
@@ -154,11 +186,11 @@ assert.equal(formatBlockDelta(sanitizeLine({ blocks: 0, blockAssists: 0, blockEr
 assert.equal(sanitizeLine({ sr: "4", kills: -1 }).sr, 0);
 assert.equal(sanitizeLine(null).sr3, 0);
 assert.equal(
-  sanitizeHistory([{ setId: "set1", playerId: "p1", stat: "sr", playerLabel: "#1 Mikaela Rae Garcia" }]).length,
+  sanitizeHistory([{ setId: "set1", playerId: "p1", stat: "sr", playerLabel: "#1 Rae Garcia" }]).length,
   1
 );
 assert.equal(
-  sanitizeHistory([{ setId: "set1", playerId: "p1", stat: "sr3", playerLabel: "#1 Mikaela Rae Garcia" }]).length,
+  sanitizeHistory([{ setId: "set1", playerId: "p1", stat: "sr3", playerLabel: "#1 Rae Garcia" }]).length,
   1
 );
 assert.equal(
@@ -244,7 +276,7 @@ assert.equal(voiceNeedNumber("Bailey blk"), null);
 assert.equal(voiceNeedNumber("Bailey block two"), "block");
 assert.equal(
   voiceHeardLine(parseVoice("1 pass three", DEFAULT_PLAYERS)),
-  "Heard: #1 Mikaela – Receive 3"
+  "Heard: #1 Rae – Receive 3"
 );
 assert.equal(
   voiceHeardLine(parseVoice("four block minus one", DEFAULT_PLAYERS)),
@@ -624,12 +656,12 @@ const connectionHistory = [
   { setId: "set1" as const, playerId: "p3", stat: "kills" as const, playerLabel: "#3 Khloe Holeman" },
   { setId: "set1" as const, playerId: "p4", stat: "assists" as const, playerLabel: "#4 Bailey Lewis" },
   { setId: "set1" as const, playerId: "p4", stat: "kills" as const, playerLabel: "#4 Bailey Lewis" },
-  { setId: "set1" as const, playerId: "p1", stat: "assists" as const, playerLabel: "#1 Mikaela Rae Garcia" },
+  { setId: "set1" as const, playerId: "p1", stat: "assists" as const, playerLabel: "#1 Rae Garcia" },
   { setId: "set2" as const, playerId: "p3", stat: "kills" as const, playerLabel: "#3 Khloe Holeman" },
   { setId: "set2" as const, playerId: "p4", stat: "assists" as const, playerLabel: "#4 Bailey Lewis" },
   { setId: "set2" as const, playerId: "p5", stat: "digs" as const, playerLabel: "#5 Brenna McBryde" },
   { setId: "set2" as const, playerId: "p3", stat: "kills" as const, playerLabel: "#3 Khloe Holeman" },
-  { setId: "set2" as const, playerId: "p1", stat: "assists" as const, playerLabel: "#1 Mikaela Rae Garcia" },
+  { setId: "set2" as const, playerId: "p1", stat: "assists" as const, playerLabel: "#1 Rae Garcia" },
   { setId: "set2" as const, playerId: "p3", stat: "kills" as const, playerLabel: "#3 Khloe Holeman" },
 ];
 assert.deepEqual(volleyballConnections(connectionHistory, "set1"), [
