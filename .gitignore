@@ -3,3 +3,9 @@ dist
 .DS_Store
 *.local
 .vite
+ios/**/xcuserdata
+ios/**/DerivedData
+ios/DerivedData
+ios/**/*.xcuserstate
+ios/.build
+
