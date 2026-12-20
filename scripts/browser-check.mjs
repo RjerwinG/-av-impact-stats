@@ -157,8 +157,18 @@ try {
 
   const scoreboard = page.locator(".av-scoreboard");
   await scoreboard.waitFor();
+  const winPill = page.locator(".av-win-pill");
+  await winPill.waitFor();
   const portraitBoard = await scoreboard.boundingBox();
+  const portraitPill = await winPill.boundingBox();
+  const portraitHeader = await page.locator(".av-court-header").boundingBox();
   assert(portraitBoard && portraitBoard.x >= 0 && portraitBoard.x + portraitBoard.width <= 394, `portrait scoreboard overflow ${JSON.stringify(portraitBoard)}`);
+  assert(portraitPill && portraitPill.x >= 0 && portraitPill.x + portraitPill.width <= 394, `portrait win pill overflow ${JSON.stringify(portraitPill)}`);
+  assert(portraitBoard && portraitPill && portraitPill.x >= portraitBoard.x + portraitBoard.width - 2, `win pill is not on the opposite side of the scoreboard ${JSON.stringify({ portraitBoard, portraitPill })}`);
+  assert(portraitHeader && portraitPill && portraitPill.x + portraitPill.width <= portraitHeader.x + portraitHeader.width + 1, `win pill overflows header ${JSON.stringify({ portraitHeader, portraitPill })}`);
+  assert((await winPill.innerText()).includes("Win 50%"), `starting win pill ${await winPill.innerText()}`);
+  assert((await winPill.getAttribute("aria-label")) === "50% chance of winning", `starting win aria ${await winPill.getAttribute("aria-label")}`);
+  assert((await winPill.getAttribute("title") || "").includes("to 25, win by 2"), `starting win tooltip ${await winPill.getAttribute("title")}`);
   assert((await scoreboard.innerText()).includes("Home Club"), "scoreboard missing home name");
   assert((await scoreboard.innerText()).includes("Opponent"), "scoreboard missing opponent name");
   assert((await page.getByRole("heading", { name: /On Court \(6 \/ 6\)/ }).count()) === 0, "old On Court heading still shown");
@@ -167,6 +177,9 @@ try {
   await page.getByRole("button", { name: "Increase Opponent score" }).click();
   assert((await scoreboard.locator(".av-score-value").nth(0).innerText()) === "2", "home score did not increment");
   assert((await scoreboard.locator(".av-score-value").nth(1).innerText()) === "1", "away score did not increment");
+  const leadingWin = Number.parseInt((await winPill.innerText()).replace(/[^\d]/g, ""), 10);
+  assert(leadingWin > 50, `leading win pill ${await winPill.innerText()}`);
+  assert((await winPill.getAttribute("aria-label")) === `${leadingWin}% chance of winning`, `leading win aria ${await winPill.getAttribute("aria-label")}`);
   await page.reload({ waitUntil: "networkidle" });
   const scoreboardAgain = page.locator(".av-scoreboard");
   assert((await scoreboardAgain.locator(".av-score-value").nth(0).innerText()) === "2", "home score did not persist");
@@ -188,8 +201,12 @@ try {
   const last = await courtRows.nth(5).boundingBox();
   assert(last && last.y + last.height <= 396, `last court row overflows: ${JSON.stringify(last)}`);
   const landBoard = await page.locator(".av-scoreboard").boundingBox();
+  const landPill = await page.locator(".av-win-pill").boundingBox();
   assert(landBoard && landBoard.y >= 0 && landBoard.y + landBoard.height <= 80, `landscape scoreboard overflow ${JSON.stringify(landBoard)}`);
+  assert(landPill && landPill.y >= 0 && landPill.y + landPill.height <= 80, `landscape win pill overflow ${JSON.stringify(landPill)}`);
+  assert(landBoard && landPill && landPill.x >= landBoard.x + landBoard.width - 2, `landscape win pill is not opposite the scoreboard ${JSON.stringify({ landBoard, landPill })}`);
   assert(await page.getByRole("button", { name: "Increase Home Club score" }).isVisible(), "landscape score buttons hidden");
+  assert(await page.locator(".av-win-pill").isVisible(), "landscape win pill hidden");
   await page.screenshot({ path: `${outDir}/av-impact-phone-landscape.png`, fullPage: false });
 
   await page.emulateMedia({ colorScheme: "dark" });

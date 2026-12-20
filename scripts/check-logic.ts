@@ -28,6 +28,8 @@ import {
   setsWon,
   hasRecordedScore,
   formatMatchScoreLine,
+  setWinProbability,
+  matchWinProbability,
   totalAttempts,
   voiceHeardLine,
   voiceNeedNumber,
@@ -618,6 +620,48 @@ assert.equal(
     set2: { home: 23, away: 25 },
   })),
   "Sets 1\u20131 \u00b7 Set 1 25\u201320 \u00b7 Set 2 23\u201325"
+);
+
+assert.equal(setWinProbability(0, 0, 25), 50);
+assert.equal(setWinProbability(25, 20, 25), 100);
+assert.equal(setWinProbability(20, 25, 25), 0);
+assert.equal(setWinProbability(24, 24, 25), 50);
+assert.equal(setWinProbability(25, 24, 25), 75);
+assert.equal(setWinProbability(24, 25, 25), 25);
+assert.equal(setWinProbability(15, 13, 15), 100);
+assert.equal(setWinProbability(18, 12, 25) > 50, true);
+assert.equal(setWinProbability(12, 18, 25) < 50, true);
+assert.equal(setWinProbability(18, 12, 25) + setWinProbability(12, 18, 25), 100);
+assert.equal(setWinProbability(7, 3, 25) + setWinProbability(3, 7, 25), 100);
+assert.equal(setWinProbability(24, 22, 25) + setWinProbability(22, 24, 25), 100);
+assert.equal(setWinProbability(10, 10, 25), 50);
+assert.equal(setWinProbability(0, 0, 15), 50);
+assert.equal(setWinProbability(14, 14, 15), 50);
+assert.equal(setWinProbability(15, 14, 15), 75);
+
+assert.equal(matchWinProbability(createEmptyScores()), 50);
+assert.equal(
+  matchWinProbability(sanitizeScores({
+    set1: { home: 25, away: 20 },
+    set2: { home: 25, away: 18 },
+  })),
+  88
+);
+assert.equal(
+  matchWinProbability(sanitizeScores({
+    set1: { home: 25, away: 20 },
+    set2: { home: 25, away: 18 },
+    set3: { home: 25, away: 16 },
+  })),
+  100
+);
+assert.equal(
+  matchWinProbability(sanitizeScores({
+    set1: { home: 20, away: 25 },
+    set2: { home: 18, away: 25 },
+    set3: { home: 16, away: 25 },
+  })),
+  0
 );
 
 const scoredSheet = sanitizeScores({

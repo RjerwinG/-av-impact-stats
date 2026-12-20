@@ -39,6 +39,11 @@ import {
   formatConnectionLine,
   type ConnectionCount,
 } from "./connections";
+import {
+  matchWinProbability,
+  setTargetFor,
+  setWinProbability,
+} from "./winProbability";
 
 const STORAGE_KEY = "av-impact-stats-v1";
 const IMPORT_BACKUP_KEY = "av-impact-stats-v1-backup";
@@ -1286,6 +1291,31 @@ function ScoreboardHeading({
       <span className="av-score-name av-score-away-name" title={awayName}>
         {awayName}
       </span>
+    </span>
+  );
+}
+
+function winProbabilityTone(percent: number): "ahead" | "even" | "behind" {
+  if (percent > 50) return "ahead";
+  if (percent < 50) return "behind";
+  return "even";
+}
+
+function WinProbabilityBadge({
+  percent,
+  title,
+}: {
+  percent: number;
+  title: string;
+}) {
+  return (
+    <span
+      className={`av-win-pill av-win-pill-${winProbabilityTone(percent)}`}
+      title={title}
+      aria-label={`${percent}% chance of winning`}
+      role="status"
+    >
+      Win {percent}%
     </span>
   );
 }
@@ -3010,6 +3040,14 @@ export default function App() {
           .av-top-section h2 .av-score-name {
             font-size: 11px !important;
           }
+          .av-top-section h2 .av-court-header {
+            gap: 6px !important;
+          }
+          .av-top-section h2 .av-win-pill {
+            min-height: 20px !important;
+            padding: 1px 6px !important;
+            font-size: 10px !important;
+          }
           .av-board-row > div:first-child div {
             font-size: 10px !important;
           }
@@ -3061,15 +3099,33 @@ export default function App() {
       <div className="av-top-section">
       <Section
         heading={
-          <ScoreboardHeading
-            homeName={club.clubName.trim() || "My Team"}
-            awayName={opponentFromLabel(matchLabel, club.clubName) || "Opponent"}
-            home={isMatchView ? setsWon(scores).home : scores[activeView as SetId].home}
-            away={isMatchView ? setsWon(scores).away : scores[activeView as SetId].away}
-            editable={!isMatchView}
-            scoreKind={isMatchView ? "Sets" : undefined}
-            onBump={bumpScore}
-          />
+          <span className="av-court-header">
+            <ScoreboardHeading
+              homeName={club.clubName.trim() || "My Team"}
+              awayName={opponentFromLabel(matchLabel, club.clubName) || "Opponent"}
+              home={isMatchView ? setsWon(scores).home : scores[activeView as SetId].home}
+              away={isMatchView ? setsWon(scores).away : scores[activeView as SetId].away}
+              editable={!isMatchView}
+              scoreKind={isMatchView ? "Sets" : undefined}
+              onBump={bumpScore}
+            />
+            <WinProbabilityBadge
+              percent={
+                isMatchView
+                  ? matchWinProbability(scores)
+                  : setWinProbability(
+                      scores[activeView as SetId].home,
+                      scores[activeView as SetId].away,
+                      setTargetFor(activeView as SetId)
+                    )
+              }
+              title={
+                isMatchView
+                  ? "Win probability based on sets won and current set points"
+                  : `Win probability based on current set points (to ${setTargetFor(activeView as SetId)}, win by 2)`
+              }
+            />
+          </span>
         }
         caption={
           subbingInPlayer
@@ -4170,6 +4226,8 @@ export {
   setsWon,
   hasRecordedScore,
   formatMatchScoreLine,
+  setWinProbability,
+  matchWinProbability,
   applyCallsToStats,
   voiceReceivePrompt,
   voiceNeedNumber,

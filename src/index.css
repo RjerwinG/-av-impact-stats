@@ -246,22 +246,78 @@ h1::before {
   line-height: 1.25;
 }
 
-.section h2:has(.av-scoreboard) {
+.section h2:has(.av-scoreboard),
+.section h2:has(.av-court-header) {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
+  min-width: 0;
+  width: 100%;
+}
+
+.av-court-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
   min-width: 0;
 }
 
 .av-scoreboard {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 8px;
   min-width: 0;
-  width: 100%;
+  width: auto;
   max-width: 100%;
+  flex: 1 1 auto;
   flex-wrap: nowrap;
+}
+
+.av-win-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.av-win-pill-ahead {
+  background: var(--fill-success);
+  border-color: color-mix(in srgb, var(--text-success) 35%, var(--border-subtle));
+  color: var(--text-success);
+}
+
+.av-win-pill-even {
+  background: var(--bg-subtle);
+  border-color: var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.av-win-pill-behind {
+  background: var(--fill-warning);
+  border-color: color-mix(in srgb, #c2410c 35%, var(--border-subtle));
+  color: #c2410c;
+}
+
+@media (prefers-color-scheme: dark) {
+  .av-win-pill-behind {
+    background: var(--fill-warning);
+    border-color: color-mix(in srgb, #fb923c 40%, var(--border-subtle));
+    color: #fdba74;
+  }
 }
 
 .av-score-side {
@@ -962,11 +1018,17 @@ h1::before {
     grid-template-areas:
       "home-name mid away-name"
       "home-score mid away-score";
-    justify-content: center;
+    justify-content: start;
     column-gap: 8px;
     row-gap: 2px;
     align-items: center;
-    width: 100%;
+    width: auto;
+    max-width: calc(100% - 5.5rem);
+  }
+  .av-win-pill {
+    min-height: 24px;
+    padding: 2px 7px;
+    font-size: 11px;
   }
   .av-score-home-name {
     grid-area: home-name;
@@ -1038,6 +1100,12 @@ h1::before {
   .av-score-value { font-size: 14px; min-width: 1.1em; }
   .av-score-btn { min-width: 22px; min-height: 22px; border-radius: 6px; font-size: 13px; }
   .av-score-kind { padding: 0 5px; font-size: 10px; }
+  .av-court-header { gap: 6px; }
+  .av-win-pill {
+    min-height: 20px;
+    padding: 1px 6px;
+    font-size: 10px;
+  }
 }
 
 .sport-switch {
