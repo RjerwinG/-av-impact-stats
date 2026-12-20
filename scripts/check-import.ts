@@ -10,7 +10,7 @@ const roster = DEFAULT_PLAYERS.map((player) => ({
 
 const commentary = `# commentary
 #,Player,K,E,TA,Hit %,Ast,Dig,BLK,BE,BLK +/-,SR3,SR2,SR1,SRE,Rec Att,Pass Rtg,Serve In,Ace,SE,Serve %
-1,Mikaela Rae Garcia,4,1,8,.375,2,3,2,1,+1,2,1,0,1,4,1.75,3,1,0,100%
+1,Rae Garcia,4,1,8,.375,2,3,2,1,+1,2,1,0,1,4,1.75,3,1,0,100%
 99,Unknown Guest,1,0,1,1.000,0,0,0,0,0,0,0,0,0,0,-,0,0,0,-
 4,Bailey Lewis,1,0,2,.500,0,1,1,0,+1,0,0,1,0,1,1.00,0,0,1,0%
 Team Total,,5,1,10,.400,2,4,3,1,+2,2,1,1,1,5,1.60,3,1,1,80%
@@ -44,7 +44,7 @@ assert.equal(commentaryPlan.bySet.set1?.p99, undefined);
 
 const exported = `# AV Impact vs. Opponent
 Player,#,Status,Kills,Attack Errors,In-Play,Total Attempts,Hit %,Assists,Digs,BLK,BE,BLK +/-,SR3,SR2,SR1,SRE,Rec Att,Pass Rtg,Serve In-Play,Aces,Serve Errors,Serve %
-"Mikaela Rae Garcia",1,On Court,4,1,9,99,.000,2,3,2,1,+1,2,1,0,1,4,2.00,3,1,0,100%
+"Rae Garcia",1,On Court,4,1,9,99,.000,2,3,2,1,+1,2,1,0,1,4,2.00,3,1,0,100%
 TEAM TOTAL,,,9,1,8,18,.000,2,3,2,1,+1,2,1,0,1,4,2.00,3,1,0,100%
 `;
 const roundTrip = parseStatImport(exported, roster, "set2");
@@ -56,7 +56,7 @@ assert.equal(roundTrip.issues.length, 0);
 
 const sections = `Set 1
 #,Player,K,E,TA,Hit %,Ast,Dig,BLK,BE,BLK +/-,SR3,SR2,SR1,SRE,Rec Att,Pass Rtg,Serve In,Ace,SE,Serve %
-1,Mikaela Rae Garcia,1,0,1,1.000,0,0,0,0,0,0,0,0,0,0,-,0,0,0,-
+1,Rae Garcia,1,0,1,1.000,0,0,0,0,0,0,0,0,0,0,-,0,0,0,-
 S-2
 #,Player,K,E,TA,Hit %,Ast,Dig,BLK,BE,BLK +/-,SR3,SR2,SR1,SRE,Rec Att,Pass Rtg,Serve In,Ace,SE,Serve %
 8,Leila Parkhurst,0,0,0,-,0,2,1,0,+1,0,0,0,0,0,-,0,1,0,100%
@@ -96,7 +96,7 @@ assert.equal(baPlan.totals.blockAssists, 3);
 
 const withTally = `# #@$!& 4
 #,Player,K,Ast
-1,Mikaela Rae Garcia,2,1
+1,Rae Garcia,2,1
 `;
 const tallyPlan = parseStatImport(withTally, roster, "set1");
 assert.equal(tallyPlan.bySet.set1?.p1?.kills, 2);

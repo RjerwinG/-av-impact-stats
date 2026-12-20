@@ -31,7 +31,7 @@ import {
 import { buildStatPdf } from "../src/savePdf";
 
 assert.equal(DEFAULT_PLAYERS.length, 11);
-assert.equal(DEFAULT_PLAYERS[0].name, "Mikaela Rae Garcia");
+assert.equal(DEFAULT_PLAYERS[0].name, "Rae Garcia");
 assert.equal(DEFAULT_BB_PLAYERS.length, 10);
 assert.equal(DEFAULT_BB_PLAYERS.filter((player) => player.onCourt).length, 5);
 assert.equal(DEFAULT_BB_PLAYERS.filter((player) => !player.onCourt).length, 5);
