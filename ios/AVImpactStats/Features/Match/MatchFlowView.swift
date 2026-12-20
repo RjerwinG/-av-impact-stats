@@ -6,16 +6,14 @@ struct MatchFlowView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    header
+                VStack(alignment: .leading, spacing: 8) {
                     ScoreboardView()
                     setPicker
                     shorthandBar
-                    impactStrip
                     courtSection
                     benchSection
                 }
-                .padding(16)
+                .padding(10)
                 .padding(.bottom, 72)
             }
             .background(ImpactTheme.page.ignoresSafeArea())
@@ -70,14 +68,12 @@ struct MatchFlowView: View {
     }
 
     private var shorthandBar: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Shorthand")
-                .font(.subheadline.weight(.semibold))
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                TextField("3 K  ·  4 SR3  ·  Bailey to Khloe K", text: shorthandBinding)
+                TextField("3 K · 4 SR3 · Bailey to Khloe K", text: shorthandBinding)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .padding(10)
+                    .padding(8)
                     .background(ImpactTheme.card)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .overlay(
@@ -93,25 +89,19 @@ struct MatchFlowView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(ImpactTheme.primary)
                 .accessibilityIdentifier("logShorthand")
+                Button("Undo") { store.undoLast() }
+                    .disabled(store.lastEntry == nil)
+                    .accessibilityIdentifier("undoButton")
+                    .accessibilityLabel(undoLabel)
             }
             if let message = store.shorthandMessage {
                 Text(message)
-                    .font(.caption)
+                    .font(.caption2)
                     .foregroundStyle(ImpactTheme.secondaryText)
                     .accessibilityIdentifier("shorthandMessage")
-            } else {
-                Text("One-person live codes: K, Err, IP, Ast, Dig, Blk, BA, BE, SR3/2/1, SRE, In, Ace, SE.")
-                    .font(.caption)
-                    .foregroundStyle(ImpactTheme.secondaryText)
-            }
-            HStack {
-                Button(undoLabel) { store.undoLast() }
-                    .disabled(store.lastEntry == nil)
-                    .accessibilityIdentifier("undoButton")
-                Spacer()
             }
         }
-        .padding(12)
+        .padding(8)
         .background(ImpactTheme.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
@@ -160,9 +150,9 @@ struct MatchFlowView: View {
     }
 
     private var courtSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 4) {
             Text("In Game (\(store.onCourtPlayers.count)/\(RosterDefaults.maxOnCourt))")
-                .font(.headline)
+                .font(.caption.weight(.semibold))
             ForEach(store.onCourtPlayers) { player in
                 PlayerStatCard(player: player)
             }

@@ -22,9 +22,9 @@ final class AVImpactStatsUITests: XCTestCase {
         XCTAssertTrue(attack.waitForExistence(timeout: 6))
         attack.tap()
         XCTAssertTrue(app.buttons["Kill"].waitForExistence(timeout: 4))
-        XCTAssertTrue(app.buttons["Attack Error"].exists)
-        XCTAssertTrue(app.buttons["In-Play"].exists)
-        XCTAssertTrue(app.buttons["Assist"].exists)
+        XCTAssertTrue(app.buttons["In-Play"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["Assist"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["Error"].waitForExistence(timeout: 2))
         if app.buttons["Cancel"].exists {
             app.buttons["Cancel"].tap()
         } else {
@@ -56,7 +56,7 @@ final class AVImpactStatsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Sub out #1 Mikaela Rae Garcia. Pick who comes in."].exists)
         let subIn = app.buttons["subIn-p8"].exists ? app.buttons["subIn-p8"] : app.buttons["Sub In"].firstMatch
         subIn.tap()
-        XCTAssertTrue(app.staticTexts["#8 Leila Parkhurst"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["#8 Leila"].waitForExistence(timeout: 4) || app.staticTexts["#8 Leila Parkhurst"].waitForExistence(timeout: 1))
         XCTAssertTrue(app.staticTexts["In Game (6/6)"].exists)
     }
 

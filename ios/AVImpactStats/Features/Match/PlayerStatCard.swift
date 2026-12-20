@@ -10,36 +10,34 @@ struct PlayerStatCard: View {
         let pct = StatCalculator.formatHitPct(kills: line.kills, errors: line.errors, attempts: attempts)
         let tone = StatCalculator.hitPctTone(kills: line.kills, errors: line.errors, attempts: attempts)
 
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(player.tag)
-                        .font(.subheadline.weight(.semibold))
-                    Text("Hit \(pct) · \(attempts) TA")
-                        .font(.caption.monospaced())
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(player.compactLabel)
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                    Text(pct)
+                        .font(.caption2.monospaced())
                         .foregroundStyle(toneColor(tone))
                         .accessibilityIdentifier("hitPct-\(player.id)")
                 }
-                Spacer()
-                Button("Sub Out") {
+                .frame(minWidth: 64, alignment: .leading)
+                categoryMenu(.attack, summary: "\(line.kills)")
+                categoryMenu(.defense, summary: "\(line.digs)")
+                categoryMenu(.receive, summary: StatCalculator.formatPassRating(line))
+                categoryMenu(.serve, summary: "\(line.aces)")
+                Button("Sub") {
                     store.handleSubOut(playerID: player.id)
                 }
-                .font(.caption.weight(.bold))
+                .font(.caption2.weight(.bold))
                 .buttonStyle(.bordered)
                 .tint(ImpactTheme.primary)
                 .accessibilityIdentifier("subOut-\(player.id)")
-            }
-
-            HStack(spacing: 6) {
-                categoryMenu(.attack, summary: "K \(line.kills) · E \(line.errors) · IP \(line.inPlay) · A \(line.assists)")
-                categoryMenu(.defense, summary: "D \(line.digs) · Blk \(StatCalculator.formatBlockDelta(line))")
-            }
-            HStack(spacing: 6) {
-                categoryMenu(.receive, summary: "Pass \(StatCalculator.formatPassRating(line)) · SRE \(line.sre)")
-                categoryMenu(.serve, summary: "In \(line.serveInPlay) · Ace \(line.aces) · SE \(line.serveErrors)")
+                .accessibilityLabel("Sub Out")
             }
         }
-        .padding(12)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
         .background(Color(hex: RosterDefaults.colorHex(for: player.id)).opacity(0.12))
         .overlay(alignment: .leading) {
             Rectangle()
@@ -54,24 +52,17 @@ struct PlayerStatCard: View {
         Button {
             store.openStatMenu(playerID: player.id, category: category)
         } label: {
-            HStack(spacing: 6) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(category.title)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(ImpactTheme.text)
-                    Text(summary)
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(ImpactTheme.secondaryText)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                }
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.down")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(ImpactTheme.primary)
+            VStack(spacing: 1) {
+                Text(category.acronym)
+                    .font(.caption2.weight(.heavy))
+                    .foregroundStyle(ImpactTheme.text)
+                Text(summary)
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(ImpactTheme.secondaryText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
             }
-            .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .frame(width: 44, height: 44)
             .background(ImpactTheme.card)
             .clipShape(RoundedRectangle(cornerRadius: 8))
         }

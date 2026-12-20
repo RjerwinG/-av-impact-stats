@@ -78,7 +78,7 @@ final class ShorthandAndMatchStoreTests: XCTestCase {
         let store = MatchStore(persistence: MemoryMatchPersistence(), snapshot: .empty())
         store.openStatMenu(playerID: "p3", category: .attack)
         XCTAssertEqual(store.pendingStatMenu?.category, .attack)
-        XCTAssertEqual(StatCategory.attack.options.map(\.label), ["Kill", "Attack Error", "In-Play", "Assist"])
+        XCTAssertEqual(StatCategory.attack.options.map(\.label), ["Kill", "In-Play", "Assist", "Error"])
         store.recordPendingMenuStat(.kills)
         XCTAssertEqual(store.line(for: "p3").kills, 1)
         XCTAssertNil(store.pendingStatMenu)
