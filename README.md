@@ -13,6 +13,18 @@ npm run dev
 
 `npm run build` typechecks and writes `dist/`. `npm run preview` serves that build.
 
+## Native iOS app
+
+A SwiftUI iPhone/iPad app lives in `ios/`. It keeps the same volleyball roster, set tracking, shorthand stat codes, Sub Out bench sheet, scoreboard, and impact calculations as the web app. Stats stay on device. The web app is unchanged.
+
+```bash
+cd ios
+xcodegen generate
+xcodebuild -scheme AVImpactStats -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath DerivedData build
+```
+
+Open `ios/AVImpactStats.xcodeproj` in Xcode to run on a simulator or device.
+
 ## Home screen
 
 The site includes a web app manifest and icons. On a phone, open the HTTPS site in Chrome or Safari and use Add to Home Screen. Voice mode uses the browser microphone, which requires that HTTPS origin.

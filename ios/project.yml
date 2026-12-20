@@ -1,0 +1,64 @@
+name: AVImpactStats
+options:
+  bundleIdPrefix: com.avimpact
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGNING_ALLOWED: YES
+    CODE_SIGNING_REQUIRED: NO
+targets:
+  AVImpactStats:
+    type: application
+    platform: iOS
+    sources:
+      - path: AVImpactStats
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.avimpact.stats
+        PRODUCT_NAME: AVImpactStats
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Impact Stats
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.sports
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
+    scheme:
+      testTargets:
+        - AVImpactStatsTests
+        - AVImpactStatsUITests
+  AVImpactStatsTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: AVImpactStatsTests
+    dependencies:
+      - target: AVImpactStats
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.avimpact.stats.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/AVImpactStats.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/AVImpactStats"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+  AVImpactStatsUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: AVImpactStatsUITests
+    dependencies:
+      - target: AVImpactStats
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.avimpact.stats.uitests
+        TEST_TARGET_NAME: AVImpactStats

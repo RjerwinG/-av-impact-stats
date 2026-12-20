@@ -637,7 +637,8 @@ h1::before {
 .av-tap:active:not(:disabled) { filter: brightness(0.94); }
 
 .av-sr-menu,
-.av-blk-menu {
+.av-blk-menu,
+.av-stat-menu {
   position: fixed;
   z-index: 40;
   width: min(320px, calc(100vw - 16px));
@@ -650,8 +651,37 @@ h1::before {
   gap: 4px;
 }
 
-.av-blk-menu {
+.av-blk-menu,
+.av-stat-menu {
   width: min(280px, calc(100vw - 16px));
+}
+
+.av-category-cell {
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .av-board {
+    min-width: 0 !important;
+  }
+  .av-board-header {
+    display: none !important;
+  }
+  .av-board-row {
+    grid-template-columns: 1fr 1fr !important;
+    gap: 8px !important;
+  }
+  .av-board-row > div:first-child,
+  .av-board-row > div:last-child {
+    grid-column: 1 / -1;
+  }
+  .av-board-row > div:last-child {
+    text-align: left !important;
+  }
+  .av-category-cell {
+    border-left: none !important;
+    padding-left: 0 !important;
+  }
 }
 
 .av-sr-option {
