@@ -9,6 +9,7 @@ final class MatchStore {
     var subOutPlayerID: String?
     var pendingReceivePlayerID: String?
     var pendingBlockPlayerID: String?
+    var pendingStatMenu: PendingStatMenu?
     var selectedTab: AppTab = .court
 
     private let persistence: MatchPersisting
@@ -62,6 +63,27 @@ final class MatchStore {
         record(player: player, stat: stat)
     }
 
+    func openStatMenu(playerID: String, category: StatCategory) {
+        guard !isMatchView else { return }
+        pendingStatMenu = PendingStatMenu(playerID: playerID, category: category)
+    }
+
+    func recordPendingMenuStat(_ stat: StatKey) {
+        if let playerID = pendingStatMenu?.playerID {
+            recordTap(playerID: playerID, stat: stat)
+        }
+        pendingStatMenu = nil
+        pendingReceivePlayerID = nil
+        pendingBlockPlayerID = nil
+        shorthandText = ""
+    }
+
+    func cancelStatMenu() {
+        pendingStatMenu = nil
+        pendingReceivePlayerID = nil
+        pendingBlockPlayerID = nil
+    }
+
     func undoLast() {
         snapshot = StatCalculator.undo(snapshot)
         persist()
@@ -92,11 +114,11 @@ final class MatchStore {
             shorthandMessage = hits.map { "\($0.player.compactLabel) \($0.stat.shortLabel)" }.joined(separator: " · ")
             shorthandText = ""
         case .needsReceiveRating(let player):
-            pendingReceivePlayerID = player.id
+            pendingStatMenu = PendingStatMenu(playerID: player.id, category: .receive)
             shorthandMessage = "Rate \(player.compactLabel) receive: SR3, SR2, or SR1"
         case .needsBlockChoice(let player):
-            pendingBlockPlayerID = player.id
-            shorthandMessage = "Choose +1 Block, +0.5 Assist, or −1 Error for \(player.compactLabel)"
+            pendingStatMenu = PendingStatMenu(playerID: player.id, category: .defense)
+            shorthandMessage = "Choose Dig, +1 Block, +0.5 Assist, or −1 Error for \(player.compactLabel)"
         case .unrecognized(let message):
             shorthandMessage = message.hasPrefix(shorthandText) || message.contains("needs")
                 ? message
@@ -219,6 +241,10 @@ final class MatchStore {
         }
         if args.contains("-openImpact") {
             selectedTab = .impact
+        }
+        if args.contains("-openAttackMenu") {
+            selectedTab = .court
+            pendingStatMenu = PendingStatMenu(playerID: "p3", category: .attack)
         }
     }
 

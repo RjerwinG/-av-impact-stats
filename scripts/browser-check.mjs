@@ -9,6 +9,19 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+async function recordCategoryStat(page, row, category, option) {
+  const button = row.getByRole("button", { name: new RegExp(`^${category} for `) });
+  await button.scrollIntoViewIfNeeded();
+  await button.click();
+  const item = page.getByRole("menuitem", { name: new RegExp(`^${option}`) });
+  await item.waitFor();
+  await item.click();
+}
+
+async function categorySummary(row, category) {
+  return (await row.getByRole("button", { name: new RegExp(`^${category} for `) }).innerText()).replace(/\s+/g, " ");
+}
+
 const browser = await chromium.launch({
   executablePath: chrome,
   headless: true,
@@ -26,6 +39,9 @@ try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.on("pageerror", (error) => pageErrors.push(String(error)));
 
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "canShare", { configurable: true, value: () => false });
+  });
   await page.goto(base, { waitUntil: "networkidle" });
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: "networkidle" });
@@ -75,6 +91,13 @@ try {
   assert(set1Bg === "rgb(227, 106, 18)", `S-1 color ${set1Bg}`);
 
   await page.screenshot({ path: `${outDir}/av-impact-phone-portrait.png`, fullPage: false });
+  const portraitRow = page.locator(".av-board-row").filter({ hasText: "Mikaela Rae Garcia" });
+  await portraitRow.scrollIntoViewIfNeeded();
+  await portraitRow.getByRole("button", { name: /^Attack for / }).click();
+  await page.getByRole("menu", { name: /Attack for Mikaela/ }).waitFor();
+  await page.screenshot({ path: `${outDir}/av-impact-portrait-attack-dropdown.png`, fullPage: false });
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => window.scrollTo(0, 0));
 
   const scoreboard = page.locator(".av-scoreboard");
   await scoreboard.waitFor();
@@ -127,13 +150,16 @@ try {
   await page.screenshot({ path: `${outDir}/av-impact-desktop.png`, fullPage: false });
 
   const mikaela = page.locator(".av-board-row").filter({ hasText: "Mikaela Rae Garcia" });
-  await mikaela.getByRole("button", { name: /^Kill / }).click();
-  assert((await mikaela.getByRole("button", { name: /^Kill / }).innerText()).includes("1"), "kill did not increment");
+  await mikaela.getByRole("button", { name: /^Attack for / }).click();
+  await page.getByRole("menu", { name: /Attack for Mikaela/ }).waitFor();
+  await page.screenshot({ path: `${outDir}/av-impact-attack-dropdown.png`, fullPage: false });
+  await page.getByRole("menuitem", { name: /^Kill/ }).click();
+  assert((await categorySummary(mikaela, "Attack")).includes("K 1"), "kill did not increment");
   assert((await mikaela.innerText()).includes("1.000"), "hit % did not update");
 
   await page.reload({ waitUntil: "networkidle" });
   const mikaelaAgain = page.locator(".av-board-row").filter({ hasText: "Mikaela Rae Garcia" });
-  assert((await mikaelaAgain.getByRole("button", { name: /^Kill / }).innerText()).includes("1"), "kill did not persist");
+  assert((await categorySummary(mikaelaAgain, "Attack")).includes("K 1"), "kill did not persist");
   const saved = await page.evaluate(() => window.localStorage.getItem("av-impact-stats-v1"));
   assert(saved, "localStorage missing");
   const data = JSON.parse(saved);
@@ -169,30 +195,30 @@ try {
   });
   await page.reload({ waitUntil: "networkidle" });
   const legacyRow = page.locator(".av-board-row").filter({ hasText: "Mikaela Rae Garcia" });
-  assert((await legacyRow.getByRole("button", { name: /^Kill / }).innerText()).includes("1"), "legacy save lost the kill");
+  assert((await categorySummary(legacyRow, "Attack")).includes("K 1"), "legacy save lost the kill");
   assert((await page.locator(".av-scoreboard .av-score-value").nth(0).innerText()) === "0", "legacy save did not default home score");
   const mikaelaReloaded = page.locator(".av-board-row").filter({ hasText: "Mikaela Rae Garcia" });
 
   await page.getByRole("button", { name: /Undo/ }).click();
-  assert((await mikaelaReloaded.getByRole("button", { name: /^Kill / }).innerText()).includes("0"), "undo failed");
+  assert((await categorySummary(mikaelaReloaded, "Attack")).includes("K 0"), "undo failed");
   await page.reload({ waitUntil: "networkidle" });
   const afterUndo = page.locator(".av-board-row").filter({ hasText: "Mikaela Rae Garcia" });
-  assert((await afterUndo.getByRole("button", { name: /^Kill / }).innerText()).includes("0"), "undo did not persist");
+  assert((await categorySummary(afterUndo, "Attack")).includes("K 0"), "undo did not persist");
 
-  await afterUndo.getByRole("button", { name: /^Kill / }).click();
+  await recordCategoryStat(page, afterUndo, "Attack", "Kill");
   await page.getByRole("button", { name: "S-2" }).click();
-  await afterUndo.getByRole("button", { name: /^Dig / }).click();
+  await recordCategoryStat(page, afterUndo, "Defense / Net", "Dig");
   await page.reload({ waitUntil: "networkidle" });
   const onSet2 = page.locator(".av-board-row").filter({ hasText: "Mikaela Rae Garcia" });
-  assert((await onSet2.getByRole("button", { name: /^Dig / }).innerText()).includes("1"), "set 2 dig missing");
-  assert((await onSet2.getByRole("button", { name: /^Kill / }).innerText()).includes("0"), "set 2 showed set 1 kill");
+  assert((await categorySummary(onSet2, "Defense / Net")).includes("D 1"), "set 2 dig missing");
+  assert((await categorySummary(onSet2, "Attack")).includes("K 0"), "set 2 showed set 1 kill");
   await page.getByRole("button", { name: "S-1" }).click();
-  assert((await onSet2.getByRole("button", { name: /^Kill / }).innerText()).includes("1"), "set 1 kill missing after set change");
+  assert((await categorySummary(onSet2, "Attack")).includes("K 1"), "set 1 kill missing after set change");
 
   const bailey = page.locator(".av-board-row").filter({ hasText: "Bailey Lewis" });
   const khloe = page.locator(".av-board-row").filter({ hasText: "Khloe Holeman" });
-  await bailey.getByRole("button", { name: /^Ast / }).click();
-  await khloe.getByRole("button", { name: /^Kill / }).click();
+  await recordCategoryStat(page, bailey, "Attack", "Assist");
+  await recordCategoryStat(page, khloe, "Attack", "Kill");
   await page.getByRole("heading", { name: /Setter → Hitter/ }).waitFor();
   const connectionText = (await page.locator(".av-connections").innerText()).replace(/\s+/g, " ");
   assert(connectionText.includes("#4 Bailey → #3 Khloe · 1"), `connection missing: ${connectionText}`);

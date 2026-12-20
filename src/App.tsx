@@ -75,6 +75,7 @@ type StatKey =
   | "serveErrors";
 type SetView = "set1" | "set2" | "set3" | "set4" | "set5" | "match";
 type SetId = "set1" | "set2" | "set3" | "set4" | "set5";
+type StatMenuKind = "attack" | "defense" | "receive" | "serve";
 
 interface Player {
   id: string;
@@ -173,6 +174,60 @@ const EMPTY_LINE: StatLine = {
 };
 
 const STAT_KEYS: StatKey[] = Object.keys(EMPTY_LINE) as StatKey[];
+
+const STAT_MENUS: Record<
+  StatMenuKind,
+  { label: string; options: { key: StatKey; label: string }[] }
+> = {
+  attack: {
+    label: "Attack",
+    options: [
+      { key: "kills", label: "Kill" },
+      { key: "errors", label: "Attack Error" },
+      { key: "inPlay", label: "In-Play" },
+      { key: "assists", label: "Assist" },
+    ],
+  },
+  defense: {
+    label: "Defense / Net",
+    options: [
+      { key: "digs", label: "Dig" },
+      { key: "blocks", label: "+1 Block" },
+      { key: "blockAssists", label: "+0.5 Block Assist" },
+      { key: "blockErrors", label: "−1 Block Error" },
+    ],
+  },
+  receive: {
+    label: "Serve Receive",
+    options: [
+      { key: "sr3", label: "3 – Perfect (setter has all options)" },
+      { key: "sr2", label: "2 – Good (setter has limited options)" },
+      { key: "sr1", label: "1 – Poor (only a high ball)" },
+      { key: "sre", label: "SRE – Receive Error" },
+    ],
+  },
+  serve: {
+    label: "Serving",
+    options: [
+      { key: "serveInPlay", label: "Serve In" },
+      { key: "aces", label: "Ace" },
+      { key: "serveErrors", label: "Serve Error" },
+    ],
+  },
+};
+
+function categorySummary(kind: StatMenuKind, line: StatLine): string {
+  if (kind === "attack") {
+    return `K ${line.kills} · E ${line.errors} · IP ${line.inPlay} · A ${line.assists}`;
+  }
+  if (kind === "defense") {
+    return `D ${line.digs} · Blk ${formatBlockDelta(line)}`;
+  }
+  if (kind === "receive") {
+    return `Pass ${formatPassRating(line)} · SRE ${line.sre}`;
+  }
+  return `In ${line.serveInPlay} · Ace ${line.aces} · SE ${line.serveErrors}`;
+}
 
 function sanitizeLine(raw: unknown): StatLine {
   const line: StatLine = { ...EMPTY_LINE };
@@ -1283,7 +1338,7 @@ export default function App() {
   const [subbingOutId, setSubbingOutId] = useState<string | null>(null);
   const [subbingInId, setSubbingInId] = useState<string | null>(null);
   const [statMenu, setStatMenu] = useState<{
-    kind: "sr" | "blk";
+    kind: StatMenuKind;
     playerId: string;
     top: number;
     left: number;
@@ -1743,7 +1798,7 @@ export default function App() {
       const target = event.target;
       if (
         target instanceof Element &&
-        target.closest(".av-sr-menu, .av-sr-btn, .av-blk-menu, .av-blk-btn")
+        target.closest(".av-sr-menu, .av-sr-btn, .av-blk-menu, .av-blk-btn, .av-stat-menu, .av-stat-btn")
       ) {
         return;
       }
@@ -1755,17 +1810,15 @@ export default function App() {
     window.addEventListener("pointerdown", onPointer);
     window.addEventListener("keydown", onKey);
     window.addEventListener("resize", close);
-    window.addEventListener("scroll", close, true);
     return () => {
       window.removeEventListener("pointerdown", onPointer);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", close);
-      window.removeEventListener("scroll", close, true);
     };
   }, [statMenu]);
 
   const toggleStatMenu = (
-    kind: "sr" | "blk",
+    kind: StatMenuKind,
     playerId: string,
     anchor: HTMLButtonElement,
     estimated: number
@@ -1774,7 +1827,7 @@ export default function App() {
     setStatMenu((prev) => {
       if (prev?.kind === kind && prev.playerId === playerId) return null;
       const rect = anchor.getBoundingClientRect();
-      const width = Math.min(kind === "blk" ? 240 : 320, window.innerWidth - 16);
+      const width = Math.min(kind === "receive" ? 320 : 280, window.innerWidth - 16);
       let left = rect.left;
       if (left + width > window.innerWidth - 8) left = window.innerWidth - width - 8;
       if (left < 8) left = 8;
@@ -2423,20 +2476,12 @@ export default function App() {
   const boardRowStyle: CSSProperties = {
     display: "grid",
     gridTemplateColumns:
-      "minmax(150px, 1.35fr) minmax(250px, 4fr) minmax(130px, 2fr) minmax(130px, 2fr) minmax(190px, 3fr) minmax(74px, 0.75fr)",
+      "minmax(140px, 1.3fr) minmax(120px, 1.5fr) minmax(120px, 1.4fr) minmax(120px, 1.4fr) minmax(120px, 1.4fr) minmax(64px, 0.7fr)",
     gap: 8,
     alignItems: "center",
     padding: "10px 6px",
     borderBottom: `1px solid ${theme.border.subtle}`,
   };
-
-  const groupGrid = (cols: number, withDivider: boolean): CSSProperties => ({
-    display: "grid",
-    gridTemplateColumns: `repeat(${cols}, minmax(56px, 1fr))`,
-    gap: 6,
-    borderLeft: withDivider ? `1px solid ${theme.border.subtle}` : "none",
-    paddingLeft: withDivider ? 8 : 0,
-  });
 
   const tapButtonStyle = (kind: StatKey): CSSProperties => {
     let borderColor = theme.border.default;
@@ -2515,39 +2560,59 @@ export default function App() {
     marginBottom: 8,
   };
 
-  const renderTapButton = (
-    player: Player,
-    stat: StatKey,
-    shortLabel: string,
-    count: number
-  ) => (
-    <button
-      type="button"
-      disabled={isMatchView}
-      className="av-tap"
-      onClick={() => recordTap(player, stat)}
-      style={tapButtonStyle(stat)}
-    >
-      <span
+  const renderCategoryButton = (player: Player, kind: StatMenuKind, line: StatLine) => {
+    const menu = STAT_MENUS[kind];
+    const open = statMenu?.kind === kind && statMenu.playerId === player.id;
+    return (
+      <button
+        type="button"
+        disabled={isMatchView}
+        className="av-tap av-stat-btn"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`${menu.label} for ${player.name}`}
+        onClick={(event) => toggleStatMenu(kind, player.id, event.currentTarget, 220)}
         style={{
-          fontSize: theme.font.body2.fontSize,
-          fontWeight: theme.weight.semibold,
-          lineHeight: "1.1",
+          ...tapButtonStyle(kind === "attack" ? "kills" : kind === "defense" ? "blocks" : kind === "receive" ? "sr3" : "serveInPlay"),
+          alignItems: "stretch",
+          padding: "8px 10px",
         }}
       >
-        {shortLabel}
-      </span>
-      <span
-        style={{
-          fontFamily: theme.font.mono,
-          fontSize: theme.font.caption.fontSize,
-          color: theme.text.secondary,
-        }}
-      >
-        {count}
-      </span>
-    </button>
-  );
+        <span
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 6,
+            width: "100%",
+          }}
+        >
+          <span
+            style={{
+              fontSize: theme.font.body2.fontSize,
+              fontWeight: theme.weight.semibold,
+              lineHeight: "1.1",
+            }}
+          >
+            {menu.label}
+          </span>
+          <span aria-hidden="true" style={{ color: theme.text.secondary, fontSize: 11 }}>
+            ▾
+          </span>
+        </span>
+        <span
+          style={{
+            fontFamily: theme.font.mono,
+            fontSize: theme.font.caption.fontSize,
+            color: theme.text.secondary,
+            textAlign: "left",
+          }}
+        >
+          {categorySummary(kind, line)}
+        </span>
+      </button>
+    );
+  };
 
   const saveVolleyballPdf = () => {
     const columns = ["#", "Player", "K", "E", "TA", "Hit %", "Ast", "Dig", "BLK", "BA", "BE", "Tot", "+/-", "SR3", "SR2", "SR1", "SRE", "Rec", "Pass", "In", "Ace", "SE", "Srv %"];
@@ -2760,7 +2825,7 @@ export default function App() {
             min-width: 0 !important;
           }
           .av-board-row {
-            grid-template-columns: minmax(112px, 1.5fr) minmax(0, 4fr) minmax(0, 2fr) minmax(0, 2fr) minmax(0, 3fr) minmax(34px, 0.55fr) !important;
+            grid-template-columns: minmax(112px, 1.5fr) minmax(0, 1.4fr) minmax(0, 1.3fr) minmax(0, 1.3fr) minmax(0, 1.3fr) minmax(34px, 0.55fr) !important;
             gap: 3px !important;
             padding: 2px 2px !important;
             margin-bottom: 2px !important;
@@ -3256,7 +3321,7 @@ export default function App() {
         ) : null}
 
         <div className="av-print-scroll av-board-scroll av-no-print" style={{ overflowX: "auto", marginTop: 6 }}>
-          <div className="av-board" style={{ minWidth: 990 }}>
+          <div className="av-board" style={{ minWidth: 760 }}>
             <div
               className="av-board-row av-board-header"
               style={{
@@ -3353,83 +3418,20 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="av-group-4" style={groupGrid(4, false)}>
-                    {renderTapButton(player, "kills", "Kill", line.kills)}
-                    {renderTapButton(player, "errors", "Err", line.errors)}
-                    {renderTapButton(player, "inPlay", "In-Play", line.inPlay)}
-                    {renderTapButton(player, "assists", "Ast", line.assists)}
+                  <div className="av-category-cell">
+                    {renderCategoryButton(player, "attack", line)}
                   </div>
 
-                  <div className="av-group-2" style={groupGrid(2, true)}>
-                    {renderTapButton(player, "digs", "Dig", line.digs)}
-                    <button
-                      type="button"
-                      disabled={isMatchView}
-                      className="av-tap av-blk-btn"
-                      aria-haspopup="menu"
-                      aria-expanded={statMenu?.kind === "blk" && statMenu.playerId === player.id}
-                      aria-label={`Block for ${player.name}`}
-                      onClick={(event) => toggleStatMenu("blk", player.id, event.currentTarget, 168)}
-                      style={tapButtonStyle("blocks")}
-                    >
-                      <span
-                        style={{
-                          fontSize: theme.font.body2.fontSize,
-                          fontWeight: theme.weight.semibold,
-                          lineHeight: "1.1",
-                        }}
-                      >
-                        Blk {formatBlockDelta(line)}
-                      </span>
-                      <span
-                        style={{
-                          fontFamily: theme.font.mono,
-                          fontSize: theme.font.caption.fontSize,
-                          color: theme.text.secondary,
-                        }}
-                      >
-                        {line.blocks}/{line.blockAssists}/{line.blockErrors}
-                      </span>
-                    </button>
+                  <div className="av-category-cell" style={{ borderLeft: `1px solid ${theme.border.subtle}`, paddingLeft: 8 }}>
+                    {renderCategoryButton(player, "defense", line)}
                   </div>
 
-                  <div className="av-group-2" style={groupGrid(2, true)}>
-                    <button
-                      type="button"
-                      disabled={isMatchView}
-                      className="av-tap av-sr-btn"
-                      aria-haspopup="menu"
-                      aria-expanded={statMenu?.kind === "sr" && statMenu.playerId === player.id}
-                      aria-label={`Serve receive for ${player.name}`}
-                      onClick={(event) => toggleStatMenu("sr", player.id, event.currentTarget, 154)}
-                      style={tapButtonStyle("sr3")}
-                    >
-                      <span
-                        style={{
-                          fontSize: theme.font.body2.fontSize,
-                          fontWeight: theme.weight.semibold,
-                          lineHeight: "1.1",
-                        }}
-                      >
-                        SR
-                      </span>
-                      <span
-                        style={{
-                          fontFamily: theme.font.mono,
-                          fontSize: theme.font.caption.fontSize,
-                          color: theme.text.secondary,
-                        }}
-                      >
-                        {formatPassRating(line)}
-                      </span>
-                    </button>
-                    {renderTapButton(player, "sre", "SRE", line.sre)}
+                  <div className="av-category-cell" style={{ borderLeft: `1px solid ${theme.border.subtle}`, paddingLeft: 8 }}>
+                    {renderCategoryButton(player, "receive", line)}
                   </div>
 
-                  <div className="av-group-3" style={groupGrid(3, true)}>
-                    {renderTapButton(player, "serveInPlay", "In", line.serveInPlay)}
-                    {renderTapButton(player, "aces", "Ace", line.aces)}
-                    {renderTapButton(player, "serveErrors", "SE", line.serveErrors)}
+                  <div className="av-category-cell" style={{ borderLeft: `1px solid ${theme.border.subtle}`, paddingLeft: 8 }}>
+                    {renderCategoryButton(player, "serve", line)}
                   </div>
 
                   <div style={{ textAlign: "right" }}>
@@ -3665,10 +3667,10 @@ export default function App() {
         <Rows
           rows={[
             {
-              lead: "Kill / Err / In-Play",
+              lead: "Attack",
               title: "Attack outcomes (auto-updates Total Attempts & Hit %)",
               detail:
-                "Kill = immediate point; Err = out, net, or blocked for a point; In-Play = dug by the opponent and rally continues. Every tap counts +1 Total Attempt automatically.",
+                "Tap Attack, then Kill for an immediate point, Attack Error for out/net/blocked, In-Play when the opponent digs and the rally continues, or Assist when a set or pass leads directly to a teammate kill. Every Kill, Attack Error, or In-Play counts +1 Total Attempt automatically.",
             },
             {
               lead: "Ast",
@@ -3683,22 +3685,22 @@ export default function App() {
                 "Count a dig on opponent spikes or tips kept off the floor — not on serve receive or free balls.",
             },
             {
-              lead: "Blk",
-              title: "Stuff block, block assist, or block error",
+              lead: "Defense / Net",
+              title: "Dig, stuff block, block assist, or block error",
               detail:
-                "Tap Blk, then +1 Block for a stuff that scores, +0.5 Block Assist when two players block the same ball, or −1 Block Error for a block into the net or out of bounds. Total blocks = BLK + 0.5×BA. BLK +/- = total blocks minus block errors.",
+                "Tap Defense / Net, then Dig for a save of an opponent attack, +1 Block for a stuff that scores, +0.5 Block Assist when two players block the same ball, or −1 Block Error for a block into the net or out of bounds. Total blocks = BLK + 0.5×BA. BLK +/- = total blocks minus block errors.",
             },
             {
-              lead: "SR / SRE",
+              lead: "Serve Receive",
               title: "Rated serve receive and receive error",
               detail:
-                "Tap SR, then 3 (perfect, setter has all options), 2 (good, limited options), or 1 (poor, only a high ball). SRE is a 0-point attempt: shank, overpass out, or ace against the pass. Pass rating = (3×SR3 + 2×SR2 + 1×SR1) ÷ (SR3 + SR2 + SR1 + SRE).",
+                "Tap Serve Receive, then 3 (perfect, setter has all options), 2 (good, limited options), 1 (poor, only a high ball), or SRE for a 0-point attempt: shank, overpass out, or ace against the pass. Pass rating = (3×SR3 + 2×SR2 + 1×SR1) ÷ (SR3 + SR2 + SR1 + SRE).",
             },
             {
-              lead: "In / Ace / SE",
+              lead: "Serving",
               title: "Serve In-Play, Service Ace & Serve Error",
               detail:
-                "Ace = serve that scores immediately; In = serve that is received and play continues; SE = serve into the net, out of bounds, or foot fault. Serve % = (Ace + In) ÷ (Ace + In + SE).",
+                "Tap Serving, then Ace for a serve that scores immediately, Serve In when the serve is received and play continues, or Serve Error for a serve into the net, out of bounds, or foot fault. Serve % = (Ace + In) ÷ (Ace + In + SE).",
             },
             {
               lead: "Sub",
@@ -4042,23 +4044,9 @@ export default function App() {
             const player = players.find((p: Player) => p.id === statMenu.playerId);
             if (!player) return null;
             const line = getPlayerLineForView(player.id, activeView);
-            const options: { key: StatKey; label: string }[] =
-              statMenu.kind === "blk"
-                ? [
-                    { key: "blocks", label: "+1 Block" },
-                    { key: "blockAssists", label: "+0.5 Block Assist" },
-                    { key: "blockErrors", label: "−1 Block Error" },
-                  ]
-                : [
-                    { key: "sr3", label: "3 – Perfect (setter has all options)" },
-                    { key: "sr2", label: "2 – Good (setter has limited options)" },
-                    { key: "sr1", label: "1 – Poor (only a high ball)" },
-                  ];
-            const menuClass = statMenu.kind === "blk" ? "av-blk-menu" : "av-sr-menu";
-            const menuLabel =
-              statMenu.kind === "blk"
-                ? `Block for ${player.name}`
-                : `Pass rating for ${player.name}`;
+            const options = STAT_MENUS[statMenu.kind].options;
+            const menuClass = "av-stat-menu";
+            const menuLabel = `${STAT_MENUS[statMenu.kind].label} for ${player.name}`;
             return (
               <div
                 className={menuClass}

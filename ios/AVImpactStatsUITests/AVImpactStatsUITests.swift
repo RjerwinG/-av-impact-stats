@@ -7,10 +7,29 @@ final class AVImpactStatsUITests: XCTestCase {
 
     func testLogKillFromTapUpdatesCourt() throws {
         let app = launchFreshApp()
-        let kill = killButton(in: app, player: "Khloe Holeman")
-        XCTAssertTrue(kill.waitForExistence(timeout: 6))
+        let attack = app.buttons["Attack for Khloe Holeman"]
+        XCTAssertTrue(attack.waitForExistence(timeout: 6))
+        attack.tap()
+        let kill = app.buttons["Kill"]
+        XCTAssertTrue(kill.waitForExistence(timeout: 4))
         kill.tap()
         XCTAssertTrue(app.buttons["Undo (#3 Khloe Holeman Kill)"].waitForExistence(timeout: 4) || app.buttons["undoButton"].waitForExistence(timeout: 2))
+    }
+
+    func testAttackDropdownShowsCategoryStats() throws {
+        let app = launchFreshApp()
+        let attack = app.buttons["Attack for Mikaela Rae Garcia"]
+        XCTAssertTrue(attack.waitForExistence(timeout: 6))
+        attack.tap()
+        XCTAssertTrue(app.buttons["Kill"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Attack Error"].exists)
+        XCTAssertTrue(app.buttons["In-Play"].exists)
+        XCTAssertTrue(app.buttons["Assist"].exists)
+        if app.buttons["Cancel"].exists {
+            app.buttons["Cancel"].tap()
+        } else {
+            app.buttons["Kill"].tap()
+        }
     }
 
     func testShorthandEntryLogsKillAndAssistCombo() throws {
@@ -61,11 +80,5 @@ final class AVImpactStatsUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["In Game (6/6)"].waitForExistence(timeout: 6) || app.buttons["Log"].waitForExistence(timeout: 2))
         return app
-    }
-
-    private func killButton(in app: XCUIApplication, player: String) -> XCUIElement {
-        let labeled = app.buttons["Kill for \(player), 0"]
-        if labeled.exists { return labeled }
-        return app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Kill for \(player)")).firstMatch
     }
 }

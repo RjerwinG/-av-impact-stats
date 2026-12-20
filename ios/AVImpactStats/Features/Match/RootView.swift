@@ -27,6 +27,20 @@ struct RootView: View {
                 .presentationDetents([.medium, .large])
         }
         .confirmationDialog(
+            store.pendingStatMenu?.category.menuTitle ?? "Stat",
+            isPresented: statMenuPresented,
+            titleVisibility: .visible
+        ) {
+            if let category = store.pendingStatMenu?.category {
+                ForEach(category.options, id: \.stat) { option in
+                    Button(option.label) {
+                        store.recordPendingMenuStat(option.stat)
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) { store.cancelStatMenu() }
+        }
+        .confirmationDialog(
             "Pass rating",
             isPresented: receiveDialogPresented,
             titleVisibility: .visible
@@ -34,6 +48,7 @@ struct RootView: View {
             Button("3 – Perfect") { recordPendingReceive(.sr3) }
             Button("2 – Good") { recordPendingReceive(.sr2) }
             Button("1 – Poor") { recordPendingReceive(.sr1) }
+            Button("SRE – Receive Error") { recordPendingReceive(.sre) }
             Button("Cancel", role: .cancel) { store.pendingReceivePlayerID = nil }
         }
         .confirmationDialog(
@@ -52,6 +67,13 @@ struct RootView: View {
         Binding(
             get: { store.subOutPlayer },
             set: { store.subOutPlayerID = $0?.id }
+        )
+    }
+
+    private var statMenuPresented: Binding<Bool> {
+        Binding(
+            get: { store.pendingStatMenu != nil },
+            set: { if !$0 { store.cancelStatMenu() } }
         )
     }
 

@@ -74,6 +74,16 @@ final class ShorthandAndMatchStoreTests: XCTestCase {
         XCTAssertEqual(store.line(for: "p3").kills, 1)
     }
 
+    func testCategoryDropdownRecordsAttackStat() {
+        let store = MatchStore(persistence: MemoryMatchPersistence(), snapshot: .empty())
+        store.openStatMenu(playerID: "p3", category: .attack)
+        XCTAssertEqual(store.pendingStatMenu?.category, .attack)
+        XCTAssertEqual(StatCategory.attack.options.map(\.label), ["Kill", "Attack Error", "In-Play", "Assist"])
+        store.recordPendingMenuStat(.kills)
+        XCTAssertEqual(store.line(for: "p3").kills, 1)
+        XCTAssertNil(store.pendingStatMenu)
+    }
+
     func testMatchStorePersistsAndReloads() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("impact-store-\(UUID().uuidString).json")
         let persistence = FileMatchPersistence(fileURL: url)

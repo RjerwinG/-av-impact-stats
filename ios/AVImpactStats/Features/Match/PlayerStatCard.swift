@@ -30,54 +30,13 @@ struct PlayerStatCard: View {
                 .accessibilityIdentifier("subOut-\(player.id)")
             }
 
-            statGroup("Attack") {
-                tap("Kill", .kills, line.kills)
-                tap("Err", .errors, line.errors)
-                tap("In-Play", .inPlay, line.inPlay)
-                tap("Ast", .assists, line.assists)
+            HStack(spacing: 6) {
+                categoryMenu(.attack, summary: "K \(line.kills) · E \(line.errors) · IP \(line.inPlay) · A \(line.assists)")
+                categoryMenu(.defense, summary: "D \(line.digs) · Blk \(StatCalculator.formatBlockDelta(line))")
             }
-            statGroup("Defense / Net") {
-                tap("Dig", .digs, line.digs)
-                Button {
-                    store.pendingBlockPlayerID = player.id
-                } label: {
-                    VStack(spacing: 2) {
-                        Text("Blk \(StatCalculator.formatBlockDelta(line))")
-                            .font(.caption.weight(.semibold))
-                        Text("\(line.blocks)/\(line.blockAssists)/\(line.blockErrors)")
-                            .font(.caption2.monospaced())
-                            .foregroundStyle(ImpactTheme.secondaryText)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(ImpactTheme.subtle)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                }
-                .disabled(store.isMatchView)
-                .accessibilityIdentifier("blk-\(player.id)")
-            }
-            statGroup("Serve Receive") {
-                Button {
-                    store.pendingReceivePlayerID = player.id
-                } label: {
-                    VStack(spacing: 2) {
-                        Text("SR")
-                            .font(.caption.weight(.semibold))
-                        Text(StatCalculator.formatPassRating(line))
-                            .font(.caption2.monospaced())
-                            .foregroundStyle(ImpactTheme.secondaryText)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(ImpactTheme.subtle)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                }
-                .disabled(store.isMatchView)
-                .accessibilityIdentifier("sr-\(player.id)")
-                tap("SRE", .sre, line.sre)
-            }
-            statGroup("Serving") {
-                tap("In", .serveInPlay, line.serveInPlay)
-                tap("Ace", .aces, line.aces)
-                tap("SE", .serveErrors, line.serveErrors)
+            HStack(spacing: 6) {
+                categoryMenu(.receive, summary: "Pass \(StatCalculator.formatPassRating(line)) · SRE \(line.sre)")
+                categoryMenu(.serve, summary: "In \(line.serveInPlay) · Ace \(line.aces) · SE \(line.serveErrors)")
             }
         }
         .padding(12)
@@ -91,35 +50,35 @@ struct PlayerStatCard: View {
         .accessibilityIdentifier("playerCard-\(player.id)")
     }
 
-    private func tap(_ label: String, _ stat: StatKey, _ count: Int) -> some View {
+    private func categoryMenu(_ category: StatCategory, summary: String) -> some View {
         Button {
-            store.record(player: player, stat: stat)
+            store.openStatMenu(playerID: player.id, category: category)
         } label: {
-            VStack(spacing: 2) {
-                Text(label)
-                    .font(.caption.weight(.semibold))
-                Text("\(count)")
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(ImpactTheme.secondaryText)
+            HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(category.title)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(ImpactTheme.text)
+                    Text(summary)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(ImpactTheme.secondaryText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(ImpactTheme.primary)
             }
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             .background(ImpactTheme.card)
             .clipShape(RoundedRectangle(cornerRadius: 8))
         }
         .disabled(store.isMatchView)
-        .accessibilityIdentifier("stat-\(player.id)-\(stat.rawValue)")
-        .accessibilityLabel("\(label) for \(player.name), \(count)")
-    }
-
-    private func statGroup(_ title: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(ImpactTheme.secondaryText)
-            HStack(spacing: 6) {
-                content()
-            }
-        }
+        .accessibilityIdentifier("category-\(player.id)-\(category.rawValue)")
+        .accessibilityLabel("\(category.title) for \(player.name)")
+        .accessibilityHint("Opens the \(category.title) stats")
     }
 
     private func toneColor(_ tone: HitPctTone?) -> Color {

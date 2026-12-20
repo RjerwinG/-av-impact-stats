@@ -280,3 +280,65 @@ enum SubOutChoice: Equatable {
         benchCount > 0 ? .modal : .direct
     }
 }
+
+enum StatCategory: String, Equatable, CaseIterable {
+    case attack
+    case defense
+    case receive
+    case serve
+
+    var title: String {
+        switch self {
+        case .attack: return "Attack"
+        case .defense: return "Defense / Net"
+        case .receive: return "Serve Receive"
+        case .serve: return "Serving"
+        }
+    }
+
+    var menuTitle: String {
+        switch self {
+        case .attack: return "Attack"
+        case .defense: return "Defense / Net"
+        case .receive: return "Serve Receive"
+        case .serve: return "Serving"
+        }
+    }
+
+    var options: [(stat: StatKey, label: String)] {
+        switch self {
+        case .attack:
+            return [
+                (.kills, "Kill"),
+                (.errors, "Attack Error"),
+                (.inPlay, "In-Play"),
+                (.assists, "Assist"),
+            ]
+        case .defense:
+            return [
+                (.digs, "Dig"),
+                (.blocks, "+1 Block"),
+                (.blockAssists, "+0.5 Block Assist"),
+                (.blockErrors, "−1 Block Error"),
+            ]
+        case .receive:
+            return [
+                (.sr3, "3 – Perfect"),
+                (.sr2, "2 – Good"),
+                (.sr1, "1 – Poor"),
+                (.sre, "SRE – Receive Error"),
+            ]
+        case .serve:
+            return [
+                (.serveInPlay, "Serve In"),
+                (.aces, "Ace"),
+                (.serveErrors, "Serve Error"),
+            ]
+        }
+    }
+}
+
+struct PendingStatMenu: Equatable {
+    var playerID: String
+    var category: StatCategory
+}
