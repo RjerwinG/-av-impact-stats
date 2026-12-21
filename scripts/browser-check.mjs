@@ -215,9 +215,10 @@ try {
     return { bg: style.backgroundColor, color: style.color };
   });
   const portraitAttackMenuBorder = await portraitAttackMenu.evaluate((el) => getComputedStyle(el).borderTopColor);
+  const portraitAttackHeadAccent = await portraitHeads.attack.evaluate((el) => getComputedStyle(el).borderBottomColor);
   assert(portraitAttackMenuHead.bg === portraitAttackHead.bg, `portrait attack pop-up header mismatch ${JSON.stringify({ portraitAttackMenuHead, portraitAttackHead })}`);
   assert(portraitAttackMenuHead.color === portraitAttackHead.color, `portrait attack pop-up header text mismatch ${JSON.stringify({ portraitAttackMenuHead, portraitAttackHead })}`);
-  assert(portraitAttackMenuBorder === portraitAttackHead.border, `portrait attack pop-up border ${portraitAttackMenuBorder} vs ${portraitAttackHead.border}`);
+  assert(portraitAttackMenuBorder === portraitAttackHeadAccent, `portrait attack pop-up border ${portraitAttackMenuBorder} vs ${portraitAttackHeadAccent}`);
   await page.screenshot({ path: `${outDir}/av-impact-portrait-attack-dropdown.png`, fullPage: false });
   await page.keyboard.press("Escape");
   await portraitRow.getByRole("button", { name: /^Serving for / }).click();
