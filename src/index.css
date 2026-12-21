@@ -1093,15 +1093,15 @@ h1::before {
   }
   .av-volley-board .av-board-header {
     display: grid !important;
-    padding: 2px 4px 3px !important;
+    padding: 2px 3px 3px !important;
     margin-bottom: 3px !important;
-    gap: 4px !important;
+    gap: 3px !important;
     align-items: center !important;
   }
   .av-board-row {
-    grid-template-columns: minmax(78px, 1.15fr) repeat(4, 46px) 38px !important;
-    gap: 4px !important;
-    padding: 4px 4px !important;
+    grid-template-columns: minmax(100px, 1.45fr) repeat(4, 42px) 38px !important;
+    gap: 3px !important;
+    padding: 4px 3px !important;
     margin-bottom: 3px !important;
     align-items: center !important;
   }
@@ -1150,9 +1150,9 @@ h1::before {
     padding-left: 0 !important;
   }
   .av-stat-btn {
-    width: 46px !important;
-    min-width: 46px !important;
-    max-width: 46px !important;
+    width: 42px !important;
+    min-width: 42px !important;
+    max-width: 42px !important;
     min-height: 46px !important;
     height: 46px !important;
     padding: 3px 1px !important;
@@ -1729,9 +1729,23 @@ h1::before {
 
 .bb-card header div { min-width: 0; flex: 1; display: grid; }
 
-.bb-card header span,
+.bb-card header span:not(.av-jersey-num):not(.av-player-id):not(.av-player-name),
 .bb-card > p,
 .bb-quiet { color: var(--text-secondary); font-size: 12px; margin: 0; }
+
+.bb-card header .av-player-name,
+.bb-bench-row .av-player-name {
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.bb-card header .av-jersey-num,
+.bb-bench-row .av-jersey-num {
+  color: var(--jersey-neon);
+  font-size: 20px;
+  font-weight: 900;
+}
 
 .bb-card header b { font-family: var(--font-mono); }
 
@@ -1926,8 +1940,12 @@ h1::before {
     font-size: 16px !important;
     font-weight: 900 !important;
     min-height: 20px;
-    padding: 1px 5px;
+    padding: 1px 4px;
     border-radius: 6px;
+  }
+  .av-board .av-player-name {
+    overflow: visible;
+    text-overflow: unset;
   }
   .av-board .av-player-id {
     gap: 4px;
