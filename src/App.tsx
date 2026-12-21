@@ -31,6 +31,7 @@ import { describeImport, readMatchFile } from "./matchArchive";
 import { ClubBadge, SettingsScreen } from "./SettingsScreen";
 import { BasketballSheet } from "./BasketballSheet";
 import { loadSport, saveSport, type Sport } from "./basketball";
+import { PlayerIdentity, rosterColorIndex } from "./jersey";
 import { opponentFromLabel, pdfFilename, saveStatPdf, type PdfTable } from "./savePdf";
 import { resolveActiveMic, type MicKind, type ResolvedMic } from "./micDevice";
 import {
@@ -515,12 +516,6 @@ function formatOnCourtName(name: string): string {
   const first = parts[0];
   const last = parts[parts.length - 1];
   return `${first} ${last[0].toUpperCase()}.`;
-}
-
-function onCourtPlayerTag(p: Player): string {
-  const shown = formatOnCourtName(p.name);
-  if (!p.number) return shown;
-  return shown ? `#${p.number} ${shown}` : `#${p.number}`;
 }
 
 function migrateSavedPlayers(raw: unknown): Player[] {
@@ -3470,13 +3465,18 @@ export default function App() {
                 >
                   <div>
                     <div
+                      className="av-player-label"
                       style={{
                         fontWeight: theme.weight.semibold,
                         color: theme.text.primary,
                         fontSize: theme.font.body2.fontSize,
                       }}
                     >
-                      {onCourtPlayerTag(player)}
+                      <PlayerIdentity
+                        number={player.number}
+                        name={formatOnCourtName(player.name)}
+                        colorIndex={rosterColorIndex(players, player.id)}
+                      />
                     </div>
                     <div style={{ marginTop: 4 }}>
                       <button
@@ -3571,13 +3571,18 @@ export default function App() {
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6, marginBottom: 6 }}>
                   <div
+                    className="av-player-label"
                     style={{
                       fontWeight: theme.weight.semibold,
                       color: theme.text.primary,
                       fontSize: theme.font.body1.fontSize,
                     }}
                   >
-                    {playerTag(benchPlayer)}
+                    <PlayerIdentity
+                      number={benchPlayer.number}
+                      name={benchPlayer.name}
+                      colorIndex={rosterColorIndex(players, benchPlayer.id)}
+                    />
                   </div>
                   <Button
                     label={
@@ -4168,11 +4173,23 @@ export default function App() {
             onClick={(event) => event.stopPropagation()}
           >
             <h2 id="sub-out-title">Choose a sub</h2>
-            <p>Sub out {playerTag(subOutPlayer)}. Pick who comes in.</p>
+            <p>
+              Sub out{" "}
+              <PlayerIdentity
+                number={subOutPlayer.number}
+                name={subOutPlayer.name}
+                colorIndex={rosterColorIndex(players, subOutPlayer.id)}
+              />
+              . Pick who comes in.
+            </p>
             <ul className="sub-list">
               {benchPlayers.map((benchPlayer: Player) => (
                 <li key={benchPlayer.id}>
-                  <span>#{benchPlayer.number} {benchPlayer.name}</span>
+                  <PlayerIdentity
+                    number={benchPlayer.number}
+                    name={benchPlayer.name}
+                    colorIndex={rosterColorIndex(players, benchPlayer.id)}
+                  />
                   <button
                     type="button"
                     className="btn btn-primary"

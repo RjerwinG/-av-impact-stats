@@ -1093,15 +1093,15 @@ h1::before {
   }
   .av-volley-board .av-board-header {
     display: grid !important;
-    padding: 2px 4px 3px !important;
+    padding: 2px 3px 3px !important;
     margin-bottom: 3px !important;
-    gap: 4px !important;
+    gap: 3px !important;
     align-items: center !important;
   }
   .av-board-row {
-    grid-template-columns: minmax(78px, 1.15fr) repeat(4, 46px) 38px !important;
-    gap: 4px !important;
-    padding: 4px 4px !important;
+    grid-template-columns: minmax(100px, 1.45fr) repeat(4, 42px) 38px !important;
+    gap: 3px !important;
+    padding: 4px 3px !important;
     margin-bottom: 3px !important;
     align-items: center !important;
   }
@@ -1150,9 +1150,9 @@ h1::before {
     padding-left: 0 !important;
   }
   .av-stat-btn {
-    width: 46px !important;
-    min-width: 46px !important;
-    max-width: 46px !important;
+    width: 42px !important;
+    min-width: 42px !important;
+    max-width: 42px !important;
     min-height: 46px !important;
     height: 46px !important;
     padding: 3px 1px !important;
@@ -1729,9 +1729,23 @@ h1::before {
 
 .bb-card header div { min-width: 0; flex: 1; display: grid; }
 
-.bb-card header span,
+.bb-card header span:not(.av-jersey-num):not(.av-player-id):not(.av-player-name),
 .bb-card > p,
 .bb-quiet { color: var(--text-secondary); font-size: 12px; margin: 0; }
+
+.bb-card header .av-player-name,
+.bb-bench-row .av-player-name {
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.bb-card header .av-jersey-num,
+.bb-bench-row .av-jersey-num {
+  color: var(--jersey-neon);
+  font-size: 20px;
+  font-weight: 900;
+}
 
 .bb-card header b { font-family: var(--font-mono); }
 
@@ -1848,6 +1862,118 @@ h1::before {
   .av-connections { gap: 3px; }
   .av-connections li { padding: 3px 6px; font-size: 12px; border-radius: 6px; }
   .av-connections-hint { font-size: 11px; }
+}
+
+.av-player-id {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.av-player-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.av-jersey-num {
+  --jersey-neon: #00f5ff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  min-width: 1.7em;
+  min-height: 1.35em;
+  padding: 1px 6px;
+  border-radius: 7px;
+  border: 1.5px solid color-mix(in srgb, var(--jersey-neon) 78%, #0f172a);
+  background: #0f172a;
+  color: var(--jersey-neon);
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--jersey-neon) 28%, transparent),
+    0 0 8px color-mix(in srgb, var(--jersey-neon) 42%, transparent);
+  text-shadow: 0 0 7px color-mix(in srgb, var(--jersey-neon) 55%, transparent);
+}
+
+.bb-card .av-jersey-num,
+.bb-bench-row .av-jersey-num,
+.av-sub-modal .av-jersey-num {
+  font-size: 20px;
+  min-height: 1.4em;
+  padding: 2px 7px;
+}
+
+.av-sub-modal .av-player-id,
+.av-sub-modal .av-player-name {
+  color: var(--text-primary);
+}
+
+.av-sub-modal .sub-list .av-jersey-num,
+.av-sub-modal p .av-jersey-num,
+.av-jersey-num {
+  color: var(--jersey-neon);
+}
+
+@media (prefers-color-scheme: dark) {
+  .av-jersey-num {
+    background: color-mix(in srgb, var(--jersey-neon) 14%, #0b1220);
+    border-color: color-mix(in srgb, var(--jersey-neon) 72%, #111827);
+    box-shadow:
+      0 0 10px color-mix(in srgb, var(--jersey-neon) 58%, transparent),
+      inset 0 0 8px color-mix(in srgb, var(--jersey-neon) 16%, transparent);
+    text-shadow: 0 0 9px color-mix(in srgb, var(--jersey-neon) 78%, transparent);
+  }
+}
+
+@media (max-width: 760px) {
+  .av-board .av-jersey-num {
+    font-size: 16px !important;
+    font-weight: 900 !important;
+    min-height: 20px;
+    padding: 1px 4px;
+    border-radius: 6px;
+  }
+  .av-board .av-player-name {
+    overflow: visible;
+    text-overflow: unset;
+  }
+  .av-board .av-player-id {
+    gap: 4px;
+  }
+  .bb-card .av-jersey-num,
+  .bb-bench-row .av-jersey-num {
+    font-size: 20px !important;
+  }
+}
+
+@media (orientation: landscape) and (max-width: 1100px) {
+  .av-board .av-jersey-num {
+    font-size: 14px !important;
+    font-weight: 900 !important;
+    min-height: 18px;
+    min-width: 1.55em;
+    padding: 0 4px;
+    border-radius: 5px;
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--jersey-neon) 24%, transparent),
+      0 0 6px color-mix(in srgb, var(--jersey-neon) 38%, transparent);
+  }
+  .av-board .av-player-id {
+    gap: 3px;
+  }
+  .av-board-row > div:first-child > .av-player-label {
+    overflow: hidden !important;
+  }
 }
 
 @media print {

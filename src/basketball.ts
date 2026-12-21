@@ -327,6 +327,14 @@ export function playerTag(player: BbPlayer): string {
   return slot ? `#${slot[1]}` : "Player";
 }
 
+export function basketballJerseyNumber(player: BbPlayer): string {
+  const number = player.number.trim();
+  if (number) return number;
+  if (player.name.trim()) return "";
+  const slot = /^bb-slot-(\d+)$/.exec(player.id);
+  return slot?.[1] ?? "";
+}
+
 export function recordingPeriod(view: PeriodView): PeriodId {
   return view === "game" ? "q4" : view;
 }
