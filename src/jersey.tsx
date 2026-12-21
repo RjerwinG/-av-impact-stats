@@ -1,13 +1,9 @@
 import type { CSSProperties } from "react";
 
-export const NEON_JERSEY_COLORS = [
-  "#00F5FF",
-  "#39FF14",
-  "#FF2E93",
-  "#FF6B00",
-  "#FFE600",
-  "#D946EF",
-] as const;
+export const NEON_JERSEY_GREEN = "#39FF14";
+export const NEON_JERSEY_BLUE = "#00E5FF";
+
+export const NEON_JERSEY_COLORS = [NEON_JERSEY_GREEN, NEON_JERSEY_BLUE] as const;
 
 export function neonJerseyColor(index: number): string {
   const safe = Number.isFinite(index) ? Math.abs(Math.trunc(index)) : 0;

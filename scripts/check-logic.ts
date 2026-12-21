@@ -39,8 +39,27 @@ import {
   formatOnCourtName,
   migrateSavedPlayers,
 } from "../src/App";
+import { NEON_JERSEY_BLUE, NEON_JERSEY_COLORS, NEON_JERSEY_GREEN, neonJerseyColor, rosterColorIndex } from "../src/jersey";
 
 assert.equal(STORAGE_KEY, "av-impact-stats-v1");
+assert.deepEqual([...NEON_JERSEY_COLORS], [NEON_JERSEY_GREEN, NEON_JERSEY_BLUE]);
+assert.equal(NEON_JERSEY_GREEN, "#39FF14");
+assert.equal(NEON_JERSEY_BLUE, "#00E5FF");
+assert.equal(neonJerseyColor(0), NEON_JERSEY_GREEN);
+assert.equal(neonJerseyColor(1), NEON_JERSEY_BLUE);
+assert.equal(neonJerseyColor(2), NEON_JERSEY_GREEN);
+assert.equal(neonJerseyColor(3), NEON_JERSEY_BLUE);
+assert.equal(neonJerseyColor(4), NEON_JERSEY_GREEN);
+assert.equal(neonJerseyColor(5), NEON_JERSEY_BLUE);
+assert.equal(neonJerseyColor(6), NEON_JERSEY_GREEN);
+assert.equal(rosterColorIndex(DEFAULT_PLAYERS, "p1"), 0);
+assert.equal(rosterColorIndex(DEFAULT_PLAYERS, "p2"), 1);
+assert.equal(rosterColorIndex(DEFAULT_PLAYERS, "p6"), 5);
+assert.equal(rosterColorIndex(DEFAULT_PLAYERS, "p8"), 6);
+assert.equal(neonJerseyColor(rosterColorIndex(DEFAULT_PLAYERS, "p1")), NEON_JERSEY_GREEN);
+assert.equal(neonJerseyColor(rosterColorIndex(DEFAULT_PLAYERS, "p2")), NEON_JERSEY_BLUE);
+assert.equal(neonJerseyColor(rosterColorIndex(DEFAULT_PLAYERS, "p6")), NEON_JERSEY_BLUE);
+assert.equal(neonJerseyColor(rosterColorIndex(DEFAULT_PLAYERS, "p8")), NEON_JERSEY_GREEN);
 assert.equal(DEFAULT_PLAYERS.length, 11);
 assert.deepEqual(
   DEFAULT_PLAYERS.map((player) => player.id),

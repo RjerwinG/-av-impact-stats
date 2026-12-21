@@ -29,6 +29,7 @@ import {
   undoState,
   type BbPlayer,
 } from "../src/basketball";
+import { NEON_JERSEY_BLUE, NEON_JERSEY_GREEN, neonJerseyColor, rosterColorIndex } from "../src/jersey";
 import { buildStatPdf } from "../src/savePdf";
 
 assert.equal(DEFAULT_PLAYERS.length, 11);
@@ -49,6 +50,11 @@ assert.equal(basketballJerseyNumber(DEFAULT_BB_PLAYERS[0]), "1");
 assert.equal(basketballJerseyNumber(DEFAULT_BB_PLAYERS[9]), "10");
 assert.equal(basketballJerseyNumber({ ...DEFAULT_BB_PLAYERS[0], number: "4", name: "Avery" }), "4");
 assert.equal(basketballJerseyNumber({ ...DEFAULT_BB_PLAYERS[0], name: "Avery" }), "");
+assert.equal(neonJerseyColor(rosterColorIndex(DEFAULT_BB_PLAYERS, "bb-slot-1")), NEON_JERSEY_GREEN);
+assert.equal(neonJerseyColor(rosterColorIndex(DEFAULT_BB_PLAYERS, "bb-slot-2")), NEON_JERSEY_BLUE);
+assert.equal(neonJerseyColor(rosterColorIndex(DEFAULT_BB_PLAYERS, "bb-slot-5")), NEON_JERSEY_GREEN);
+assert.equal(neonJerseyColor(rosterColorIndex(DEFAULT_BB_PLAYERS, "bb-slot-6")), NEON_JERSEY_BLUE);
+assert.equal(neonJerseyColor(rosterColorIndex(DEFAULT_BB_PLAYERS, "bb-slot-10")), NEON_JERSEY_BLUE);
 const fresh = freshState();
 assert.equal(fresh.players.length, 10);
 assert.notEqual(fresh.players[0], DEFAULT_BB_PLAYERS[0]);
