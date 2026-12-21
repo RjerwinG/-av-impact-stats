@@ -191,10 +191,12 @@ export function Table({
   columns,
   align,
   rows,
+  headerClassName,
 }: {
   columns: string[];
   align?: ("start" | "end" | "center")[];
   rows: TableCell[][];
+  headerClassName?: (column: string, index: number) => string | undefined;
 }) {
   return (
     <div className="table-scroll">
@@ -202,7 +204,11 @@ export function Table({
         <thead>
           <tr>
             {columns.map((column, index) => (
-              <th key={column} style={{ textAlign: align?.[index] ?? "start" }}>
+              <th
+                key={column}
+                className={headerClassName?.(column, index)}
+                style={{ textAlign: align?.[index] ?? "start" }}
+              >
                 {column}
               </th>
             ))}

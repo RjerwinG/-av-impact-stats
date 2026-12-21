@@ -131,6 +131,38 @@ try {
   assert(set1Bg === "rgb(227, 106, 18)", `S-1 color ${set1Bg}`);
 
   await page.screenshot({ path: `${outDir}/av-impact-phone-portrait.png`, fullPage: false });
+  const portraitColHeader = page.locator(".av-volley-board .av-board-header");
+  await portraitColHeader.waitFor();
+  const portraitHeads = {
+    attack: portraitColHeader.locator(".av-col-head-attack"),
+    defense: portraitColHeader.locator(".av-col-head-defense"),
+    receive: portraitColHeader.locator(".av-col-head-receive"),
+    serve: portraitColHeader.locator(".av-col-head-serve"),
+  };
+  assert((await portraitHeads.attack.innerText()).replace(/\s+/g, "") === "ATK", `portrait attack header ${await portraitHeads.attack.innerText()}`);
+  assert((await portraitHeads.defense.innerText()).replace(/\s+/g, "") === "DEF", `portrait defense header ${await portraitHeads.defense.innerText()}`);
+  assert((await portraitHeads.receive.innerText()).replace(/\s+/g, "") === "SR", `portrait receive header ${await portraitHeads.receive.innerText()}`);
+  assert((await portraitHeads.serve.innerText()).replace(/\s+/g, "") === "SRV", `portrait serve header ${await portraitHeads.serve.innerText()}`);
+  const portraitHeadStyles = await Promise.all(
+    Object.values(portraitHeads).map((head) =>
+      head.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return { bg: style.backgroundColor, color: style.color, weight: style.fontWeight };
+      })
+    )
+  );
+  assert(portraitHeadStyles.every((style) => Number.parseInt(style.weight, 10) >= 800), `portrait header weight ${JSON.stringify(portraitHeadStyles)}`);
+  const portraitHeadBgs = portraitHeadStyles.map((style) => style.bg);
+  assert(new Set(portraitHeadBgs).size === 4, `portrait headers are not distinctly colored ${JSON.stringify(portraitHeadBgs)}`);
+  const portraitColHeaderBox = await portraitColHeader.boundingBox();
+  assert(portraitColHeaderBox && portraitColHeaderBox.y >= 0 && portraitColHeaderBox.y + portraitColHeaderBox.height <= 844, `portrait header overflow ${JSON.stringify(portraitColHeaderBox)}`);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: `${outDir}/av-impact-phone-portrait-dark.png`, fullPage: false });
+  const darkPortraitHead = await portraitHeads.attack.evaluate((el) => getComputedStyle(el).color);
+  assert(darkPortraitHead !== "rgb(154, 52, 18)", `dark portrait attack header stayed light ${darkPortraitHead}`);
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.waitForTimeout(150);
   const portraitRows = page.locator(".av-board-row:not(.av-board-header)");
   assert((await portraitRows.count()) === 6, `portrait court rows ${await portraitRows.count()}`);
   const firstPortrait = await portraitRows.nth(0).boundingBox();
@@ -246,7 +278,17 @@ try {
   assert(landscapeWin.homePct + landscapeWin.awayPct === 100, `landscape win percents do not sum to 100 ${JSON.stringify(landscapeWin)}`);
   assert(await page.getByRole("button", { name: "Increase Home Club score" }).isVisible(), "landscape score buttons hidden");
   assert(await homeWinPill.isVisible() && await awayWinPill.isVisible(), "landscape win pills hidden");
+  const landscapeHeader = page.locator(".av-volley-board .av-board-header");
+  const landscapeHeadText = (await landscapeHeader.innerText()).replace(/\s+/g, " ");
+  assert(/attack/i.test(landscapeHeadText), `landscape attack header ${landscapeHeadText}`);
+  assert(/defense \/ net/i.test(landscapeHeadText), `landscape defense header ${landscapeHeadText}`);
+  assert(/serve receive/i.test(landscapeHeadText), `landscape receive header ${landscapeHeadText}`);
+  assert(/serving/i.test(landscapeHeadText), `landscape serve header ${landscapeHeadText}`);
+  const landscapeHeaderBox = await landscapeHeader.boundingBox();
+  assert(landscapeHeaderBox && landscapeHeaderBox.x >= 0 && landscapeHeaderBox.x + landscapeHeaderBox.width <= 848, `landscape header overflow ${JSON.stringify(landscapeHeaderBox)}`);
+  assert(landscapeHeaderBox && landscapeHeaderBox.y >= 0 && landscapeHeaderBox.y + landscapeHeaderBox.height <= 396, `landscape header below fold ${JSON.stringify(landscapeHeaderBox)}`);
   await page.screenshot({ path: `${outDir}/av-impact-phone-landscape.png`, fullPage: false });
+  await page.screenshot({ path: `${outDir}/av-impact-stat-headers-landscape.png`, fullPage: false });
 
   await page.emulateMedia({ colorScheme: "dark" });
   await page.waitForTimeout(150);
