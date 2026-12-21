@@ -2665,6 +2665,16 @@ export default function App() {
     marginBottom: 8,
   };
 
+  const renderBoardColHead = (kind: StatMenuKind) => {
+    const menu = STAT_MENUS[kind];
+    return (
+      <div className={`av-col-head av-col-head-${kind}`}>
+        <span className="av-col-head-acronym">{menu.acronym}</span>
+        <span className="av-col-head-full">{menu.label}</span>
+      </div>
+    );
+  };
+
   const renderCategoryButton = (player: Player, kind: StatMenuKind, line: StatLine) => {
     const menu = STAT_MENUS[kind];
     const open = statMenu?.kind === kind && statMenu.playerId === player.id;
@@ -3033,6 +3043,13 @@ export default function App() {
             padding: 1px 2px !important;
             margin-bottom: 1px !important;
             font-size: 10px !important;
+          }
+          .av-volley-board .av-col-head {
+            padding: 1px 3px 2px !important;
+            min-height: 16px;
+          }
+          .av-volley-board .av-col-head-full {
+            font-size: 9px !important;
           }
         }
         @media (orientation: landscape) and (max-width: 1100px) and (max-height: 500px) {
@@ -3430,7 +3447,7 @@ export default function App() {
         ) : null}
 
         <div className="av-print-scroll av-board-scroll av-no-print" style={{ overflowX: "auto", marginTop: 6 }}>
-          <div className="av-board" style={{ minWidth: 760 }}>
+          <div className="av-board av-volley-board" style={{ minWidth: 760 }}>
             <div
               className="av-board-row av-board-header"
               style={{
@@ -3442,36 +3459,12 @@ export default function App() {
                 fontWeight: theme.weight.semibold,
               }}
             >
-              <div>In Game ({onCourtPlayers.length}/{MAX_ON_COURT})</div>
-              <div style={{ textAlign: "center" }}>ATK</div>
-              <div
-                style={{
-                  textAlign: "center",
-                  borderLeft: `1px solid ${theme.border.subtle}`,
-                  paddingLeft: 8,
-                }}
-              >
-                DEF
-              </div>
-              <div
-                style={{
-                  textAlign: "center",
-                  borderLeft: `1px solid ${theme.border.subtle}`,
-                  paddingLeft: 8,
-                }}
-              >
-                SR
-              </div>
-              <div
-                style={{
-                  textAlign: "center",
-                  borderLeft: `1px solid ${theme.border.subtle}`,
-                  paddingLeft: 8,
-                }}
-              >
-                SRV
-              </div>
-              <div style={{ textAlign: "right" }}>Hit %</div>
+              <div className="av-board-header-side">In Game ({onCourtPlayers.length}/{MAX_ON_COURT})</div>
+              {renderBoardColHead("attack")}
+              {renderBoardColHead("defense")}
+              {renderBoardColHead("receive")}
+              {renderBoardColHead("serve")}
+              <div className="av-board-header-side" style={{ textAlign: "right" }}>Hit %</div>
             </div>
 
             {onCourtPlayers.map((player: Player) => {
@@ -3754,6 +3747,13 @@ export default function App() {
               "end",
             ]}
             rows={boxScoreRows}
+            headerClassName={(_column, index) => {
+              if (index >= 2 && index <= 6) return "av-box-head av-box-head-attack";
+              if (index >= 7 && index <= 12) return "av-box-head av-box-head-defense";
+              if (index >= 13 && index <= 18) return "av-box-head av-box-head-receive";
+              if (index >= 19 && index <= 22) return "av-box-head av-box-head-serve";
+              return undefined;
+            }}
           />
         </div>
         {pdfNote ? <p className="settings-ok" role="status">{pdfNote}</p> : null}
