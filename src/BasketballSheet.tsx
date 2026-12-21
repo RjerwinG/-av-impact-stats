@@ -24,6 +24,7 @@ import {
   loadGames,
   loadState,
   opponentTotal,
+  basketballJerseyNumber,
   playerTag,
   points,
   resetView,
@@ -40,6 +41,7 @@ import {
   type PeriodView,
 } from "./basketball";
 import { compactPlayerLabel, formatConnectionLine } from "./connections";
+import { PlayerIdentity, rosterColorIndex } from "./jersey";
 import { pdfFilename, saveStatPdf, type PdfTable } from "./savePdf";
 
 type Layout = "cards" | "board" | "phone";
@@ -545,7 +547,13 @@ export function BasketballSheet({ club, theme }: { club: ClubProfile; theme: Gro
                   <article key={player.id} className="bb-card" style={{ borderLeftColor: colorForPlayer(player.id) }}>
                     <header>
                       <div>
-                        <strong>{playerTag(player)}</strong>
+                        <strong>
+                          <PlayerIdentity
+                            number={basketballJerseyNumber(player)}
+                            name={player.name}
+                            colorIndex={rosterColorIndex(state.players, player.id)}
+                          />
+                        </strong>
                         {player.position.trim() ? <span>{player.position.trim()}</span> : null}
                       </div>
                       <b>{stats.pts} PTS</b>
@@ -592,7 +600,13 @@ export function BasketballSheet({ club, theme }: { club: ClubProfile; theme: Gro
                       }}
                     >
                       <div>
-                        <div style={{ fontWeight: 700, fontSize: 14 }}>{playerTag(player)}</div>
+                        <div className="av-player-label" style={{ fontWeight: 700, fontSize: 14 }}>
+                          <PlayerIdentity
+                            number={basketballJerseyNumber(player)}
+                            name={player.name}
+                            colorIndex={rosterColorIndex(state.players, player.id)}
+                          />
+                        </div>
                         <button
                           type="button"
                           className={pendingIn ? undefined : "av-sub-out-btn bb-board-sub-out"}
@@ -636,7 +650,13 @@ export function BasketballSheet({ club, theme }: { club: ClubProfile; theme: Gro
             return (
               <div key={player.id} className="bb-bench-row" style={{ borderLeftColor: colorForPlayer(player.id) }}>
                 <div>
-                  <strong>{playerTag(player)}</strong>
+                  <strong>
+                    <PlayerIdentity
+                      number={basketballJerseyNumber(player)}
+                      name={player.name}
+                      colorIndex={rosterColorIndex(state.players, player.id)}
+                    />
+                  </strong>
                   {player.position.trim() ? <span> {player.position.trim()}</span> : null}
                   <div className="bb-quiet">
                     {points(line)} PTS · {line.reb} REB · {line.ast} AST
@@ -781,11 +801,26 @@ export function BasketballSheet({ club, theme }: { club: ClubProfile; theme: Gro
             onClick={(event) => event.stopPropagation()}
           >
             <h2 id="bb-sub-title">Choose a sub</h2>
-            <p>Sub out {playerTag(subOutPlayer)}. Pick who comes in.</p>
+            <p>
+              Sub out{" "}
+              <PlayerIdentity
+                number={basketballJerseyNumber(subOutPlayer)}
+                name={subOutPlayer.name}
+                colorIndex={rosterColorIndex(state.players, subOutPlayer.id)}
+              />
+              . Pick who comes in.
+            </p>
             <ul className="sub-list">
               {bench.map((player) => (
                 <li key={player.id}>
-                  <span>{playerTag(player)}{player.position.trim() ? ` · ${player.position.trim()}` : ""}</span>
+                  <span>
+                    <PlayerIdentity
+                      number={basketballJerseyNumber(player)}
+                      name={player.name}
+                      colorIndex={rosterColorIndex(state.players, player.id)}
+                    />
+                    {player.position.trim() ? ` · ${player.position.trim()}` : ""}
+                  </span>
                   <button type="button" className="btn btn-primary" onClick={() => swap(subOutPlayer.id, player.id)}>
                     Sub In
                   </button>

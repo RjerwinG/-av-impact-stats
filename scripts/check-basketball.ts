@@ -17,6 +17,7 @@ import {
   fgAttempts,
   fgMade,
   loadState,
+  basketballJerseyNumber,
   playerTag,
   points,
   resetView,
@@ -44,6 +45,10 @@ assert.equal(playerTag(DEFAULT_BB_PLAYERS[4]), "#5");
 assert.equal(playerTag(DEFAULT_BB_PLAYERS[5]), "#6");
 assert.equal(playerTag(DEFAULT_BB_PLAYERS[9]), "#10");
 assert.equal(playerTag({ ...DEFAULT_BB_PLAYERS[0], number: "4", name: "Avery" }), "#4 Avery");
+assert.equal(basketballJerseyNumber(DEFAULT_BB_PLAYERS[0]), "1");
+assert.equal(basketballJerseyNumber(DEFAULT_BB_PLAYERS[9]), "10");
+assert.equal(basketballJerseyNumber({ ...DEFAULT_BB_PLAYERS[0], number: "4", name: "Avery" }), "4");
+assert.equal(basketballJerseyNumber({ ...DEFAULT_BB_PLAYERS[0], name: "Avery" }), "");
 const fresh = freshState();
 assert.equal(fresh.players.length, 10);
 assert.notEqual(fresh.players[0], DEFAULT_BB_PLAYERS[0]);
