@@ -191,6 +191,52 @@ try {
   await page.waitForTimeout(150);
   const portraitRows = page.locator(".av-board-row:not(.av-board-header)");
   assert((await portraitRows.count()) === 6, `portrait court rows ${await portraitRows.count()}`);
+  const neonGreen = "rgb(57, 255, 20)";
+  const neonBlue = "rgb(0, 229, 255)";
+  const readJersey = async (locator) =>
+    locator.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return {
+        color: style.color,
+        weight: style.fontWeight,
+        variant: style.fontVariantNumeric,
+        background: style.backgroundColor,
+      };
+    });
+  for (let i = 0; i < 6; i += 1) {
+    const jersey = portraitRows.nth(i).locator(".av-jersey-num");
+    assert((await jersey.count()) === 1, `portrait row ${i + 1} jersey badge missing`);
+    const style = await readJersey(jersey);
+    const expected = i % 2 === 0 ? neonGreen : neonBlue;
+    assert(style.color === expected, `portrait row ${i + 1} jersey color ${style.color}, expected ${expected}`);
+    assert(style.weight === "900", `portrait row ${i + 1} jersey weight ${style.weight}`);
+    assert(style.variant.includes("tabular-nums"), `portrait row ${i + 1} jersey variant ${style.variant}`);
+    assert(style.background === "rgb(15, 23, 42)", `portrait row ${i + 1} jersey background ${style.background}`);
+  }
+  const volleyballBench = [
+    { name: "Leila Parkhurst", color: neonGreen },
+    { name: "Carine Chikwelu", color: neonBlue },
+    { name: "Madison Rothgery", color: neonGreen },
+    { name: "Kaci Burton", color: neonBlue },
+    { name: "Natalia Serrano", color: neonGreen },
+  ];
+  for (const player of volleyballBench) {
+    const jersey = page.locator(".av-player-id").filter({ hasText: player.name }).locator(".av-jersey-num").first();
+    assert((await jersey.count()) === 1, `volleyball bench jersey missing for ${player.name}`);
+    const color = await jersey.evaluate((el) => getComputedStyle(el).color);
+    assert(color === player.color, `volleyball bench ${player.name} jersey color ${color}, expected ${player.color}`);
+  }
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForTimeout(150);
+  for (let i = 0; i < 6; i += 1) {
+    const jersey = portraitRows.nth(i).locator(".av-jersey-num");
+    const style = await readJersey(jersey);
+    const expected = i % 2 === 0 ? neonGreen : neonBlue;
+    assert(style.color === expected, `dark portrait row ${i + 1} jersey color ${style.color}, expected ${expected}`);
+    assert(style.weight === "900", `dark portrait row ${i + 1} jersey weight ${style.weight}`);
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.waitForTimeout(150);
   const firstPortrait = await portraitRows.nth(0).boundingBox();
   const lastPortrait = await portraitRows.nth(5).boundingBox();
   assert(firstPortrait && firstPortrait.y >= 0, `first portrait row off screen ${JSON.stringify(firstPortrait)}`);
@@ -472,6 +518,15 @@ try {
   await onSet2.getByRole("button", { name: "Sub Out" }).click();
   const subDialog = page.getByRole("dialog", { name: "Choose a sub" });
   await subDialog.waitFor();
+  const subOutJersey = await subDialog.locator("p .av-jersey-num").evaluate((el) => getComputedStyle(el).color);
+  assert(subOutJersey === "rgb(57, 255, 20)", `sub out player jersey color ${subOutJersey}`);
+  const subBenchExpected = ["rgb(57, 255, 20)", "rgb(0, 229, 255)", "rgb(57, 255, 20)", "rgb(0, 229, 255)", "rgb(57, 255, 20)"];
+  const subBenchJerseys = subDialog.locator(".sub-list .av-jersey-num");
+  assert((await subBenchJerseys.count()) === 5, `sub out bench jerseys ${await subBenchJerseys.count()}`);
+  for (let i = 0; i < 5; i += 1) {
+    const color = await subBenchJerseys.nth(i).evaluate((el) => getComputedStyle(el).color);
+    assert(color === subBenchExpected[i], `sub out bench row ${i + 1} jersey color ${color}, expected ${subBenchExpected[i]}`);
+  }
   const subTitleSize = await subDialog.locator("h2").evaluate((el) => getComputedStyle(el).fontSize);
   const subBodySize = await subDialog.locator("p").evaluate((el) => getComputedStyle(el).fontSize);
   assert(subBodySize === "19.2px", `sub out body font ${subBodySize}`);
@@ -579,6 +634,12 @@ try {
   for (let i = 1; i <= 5; i += 1) {
     assert((await cards.nth(i - 1).innerText()).includes(`#${i}`), `court slot #${i} missing`);
     assert((await benchRows.nth(i - 1).innerText()).includes(`#${i + 5}`), `bench slot #${i + 5} missing`);
+    const courtJersey = await cards.nth(i - 1).locator(".av-jersey-num").evaluate((el) => getComputedStyle(el).color);
+    const benchJersey = await benchRows.nth(i - 1).locator(".av-jersey-num").evaluate((el) => getComputedStyle(el).color);
+    const courtExpected = i % 2 === 1 ? "rgb(57, 255, 20)" : "rgb(0, 229, 255)";
+    const benchExpected = (i + 5) % 2 === 1 ? "rgb(57, 255, 20)" : "rgb(0, 229, 255)";
+    assert(courtJersey === courtExpected, `basketball court slot #${i} jersey color ${courtJersey}, expected ${courtExpected}`);
+    assert(benchJersey === benchExpected, `basketball bench slot #${i + 5} jersey color ${benchJersey}, expected ${benchExpected}`);
   }
 
   await page.getByRole("button", { name: /Roster/ }).click();
