@@ -156,11 +156,37 @@ try {
   assert(new Set(portraitHeadBgs).size === 4, `portrait headers are not distinctly colored ${JSON.stringify(portraitHeadBgs)}`);
   const portraitColHeaderBox = await portraitColHeader.boundingBox();
   assert(portraitColHeaderBox && portraitColHeaderBox.y >= 0 && portraitColHeaderBox.y + portraitColHeaderBox.height <= 844, `portrait header overflow ${JSON.stringify(portraitColHeaderBox)}`);
+  const portraitButtons = {
+    attack: page.locator(".av-board-row:not(.av-board-header)").nth(0).getByRole("button", { name: /^Attack for / }),
+    defense: page.locator(".av-board-row:not(.av-board-header)").nth(0).getByRole("button", { name: /^Defense \/ Net for / }),
+    receive: page.locator(".av-board-row:not(.av-board-header)").nth(0).getByRole("button", { name: /^Serve Receive for / }),
+    serve: page.locator(".av-board-row:not(.av-board-header)").nth(0).getByRole("button", { name: /^Serving for / }),
+  };
+  const readFill = async (locator) =>
+    locator.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { bg: style.backgroundColor, color: style.color, border: style.borderTopColor };
+    });
+  for (const kind of ["attack", "defense", "receive", "serve"]) {
+    const headFill = await readFill(portraitHeads[kind]);
+    const buttonFill = await readFill(portraitButtons[kind]);
+    assert(headFill.bg === buttonFill.bg, `portrait ${kind} header/button background mismatch ${JSON.stringify({ headFill, buttonFill })}`);
+    assert(headFill.color === buttonFill.color, `portrait ${kind} header/button text mismatch ${JSON.stringify({ headFill, buttonFill })}`);
+  }
+  const subOutBtn = page.locator(".av-board-row:not(.av-board-header)").nth(0).getByRole("button", { name: "Sub Out" });
+  const subOutFill = await readFill(subOutBtn);
+  assert(subOutFill.bg === "rgb(253, 232, 238)", `portrait sub out background ${subOutFill.bg}`);
+  assert(subOutFill.color === "rgb(159, 18, 57)", `portrait sub out color ${subOutFill.color}`);
   await page.emulateMedia({ colorScheme: "dark" });
   await page.waitForTimeout(150);
   await page.screenshot({ path: `${outDir}/av-impact-phone-portrait-dark.png`, fullPage: false });
   const darkPortraitHead = await portraitHeads.attack.evaluate((el) => getComputedStyle(el).color);
-  assert(darkPortraitHead !== "rgb(154, 52, 18)", `dark portrait attack header stayed light ${darkPortraitHead}`);
+  assert(darkPortraitHead !== "rgb(20, 83, 45)", `dark portrait attack header stayed light ${darkPortraitHead}`);
+  const darkAttackButton = await readFill(portraitButtons.attack);
+  const darkAttackHead = await readFill(portraitHeads.attack);
+  assert(darkAttackHead.bg === darkAttackButton.bg, `dark portrait attack header/button mismatch ${JSON.stringify({ darkAttackHead, darkAttackButton })}`);
+  const darkSubOutFill = await readFill(subOutBtn);
+  assert(darkSubOutFill.color === "rgb(253, 164, 175)", `dark portrait sub out color ${darkSubOutFill.color}`);
   await page.emulateMedia({ colorScheme: "light" });
   await page.waitForTimeout(150);
   const portraitRows = page.locator(".av-board-row:not(.av-board-header)");
@@ -183,7 +209,28 @@ try {
   assert(portraitMenuSize === "19.2px", `portrait attack menu font ${portraitMenuSize}`);
   const portraitMenuBox = await portraitAttackMenu.boundingBox();
   assert(portraitMenuBox && portraitMenuBox.x >= 0 && portraitMenuBox.x + portraitMenuBox.width <= 394, `portrait attack menu overflow ${JSON.stringify(portraitMenuBox)}`);
+  const portraitAttackHead = await readFill(portraitHeads.attack);
+  const portraitAttackMenuHead = await portraitAttackMenu.locator(".av-stat-menu-head").evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { bg: style.backgroundColor, color: style.color };
+  });
+  const portraitAttackMenuBorder = await portraitAttackMenu.evaluate((el) => getComputedStyle(el).borderTopColor);
+  const portraitAttackHeadAccent = await portraitHeads.attack.evaluate((el) => getComputedStyle(el).borderBottomColor);
+  assert(portraitAttackMenuHead.bg === portraitAttackHead.bg, `portrait attack pop-up header mismatch ${JSON.stringify({ portraitAttackMenuHead, portraitAttackHead })}`);
+  assert(portraitAttackMenuHead.color === portraitAttackHead.color, `portrait attack pop-up header text mismatch ${JSON.stringify({ portraitAttackMenuHead, portraitAttackHead })}`);
+  assert(portraitAttackMenuBorder === portraitAttackHeadAccent, `portrait attack pop-up border ${portraitAttackMenuBorder} vs ${portraitAttackHeadAccent}`);
   await page.screenshot({ path: `${outDir}/av-impact-portrait-attack-dropdown.png`, fullPage: false });
+  await page.keyboard.press("Escape");
+  await portraitRow.getByRole("button", { name: /^Serving for / }).click();
+  const portraitServeMenu = page.getByRole("menu", { name: /Serving for Rae Garcia/ });
+  await portraitServeMenu.waitFor();
+  const portraitServeHead = await readFill(portraitHeads.serve);
+  const portraitServeMenuHead = await portraitServeMenu.locator(".av-stat-menu-head").evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { bg: style.backgroundColor, color: style.color };
+  });
+  assert(portraitServeMenuHead.bg === portraitServeHead.bg, `portrait serving pop-up header mismatch ${JSON.stringify({ portraitServeMenuHead, portraitServeHead })}`);
+  await page.screenshot({ path: `${outDir}/av-impact-portrait-serving-dropdown.png`, fullPage: false });
   await page.keyboard.press("Escape");
   await page.evaluate(() => window.scrollTo(0, 0));
 
@@ -306,6 +353,12 @@ try {
   const mikaela = page.locator(".av-board-row").filter({ hasText: "Rae G." });
   await mikaela.getByRole("button", { name: /^Attack for / }).click();
   await page.getByRole("menu", { name: /Attack for Rae Garcia/ }).waitFor();
+  const desktopAttackMenu = page.getByRole("menu", { name: /Attack for Rae Garcia/ });
+  const desktopKill = desktopAttackMenu.getByRole("menuitem", { name: /^Kill/ });
+  const desktopError = desktopAttackMenu.getByRole("menuitem", { name: /^Error/ });
+  const killBg = await desktopKill.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const errorBg = await desktopError.evaluate((el) => getComputedStyle(el).backgroundColor);
+  assert(killBg !== errorBg, `attack pop-up kill/error colors were not distinct ${killBg} ${errorBg}`);
   await page.screenshot({ path: `${outDir}/av-impact-attack-dropdown.png`, fullPage: false });
   await page.getByRole("menuitem", { name: /^Kill/ }).click();
   assert((await categorySummary(mikaela, "Attack")).includes("K1"), "kill did not increment");
@@ -423,7 +476,19 @@ try {
   const subBodySize = await subDialog.locator("p").evaluate((el) => getComputedStyle(el).fontSize);
   assert(subBodySize === "19.2px", `sub out body font ${subBodySize}`);
   assert(Number.parseFloat(subTitleSize) >= 28, `sub out title font ${subTitleSize}`);
+  const subDialogStyle = await subDialog.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { border: style.borderTopColor, bg: style.backgroundColor };
+  });
+  const subTitleColor = await subDialog.locator("h2").evaluate((el) => getComputedStyle(el).color);
+  assert(subDialogStyle.border === "rgb(190, 18, 60)", `sub out pop-up border ${subDialogStyle.border}`);
+  assert(subTitleColor === "rgb(159, 18, 57)", `sub out pop-up title color ${subTitleColor}`);
   await page.screenshot({ path: `${outDir}/av-impact-sub-out-popup.png`, fullPage: false });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: `${outDir}/av-impact-sub-out-popup-dark.png`, fullPage: false });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.waitForTimeout(150);
   await subDialog.getByRole("button", { name: "Sub In" }).first().click();
   await page.reload({ waitUntil: "networkidle" });
   const board = page.locator(".av-board");

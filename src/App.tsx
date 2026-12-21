@@ -247,6 +247,16 @@ function categoryShortSummary(kind: StatMenuKind, line: StatLine): string {
   return `A${line.aces}`;
 }
 
+function statOptionTone(key: StatKey): "positive" | "error" | "neutral" {
+  if (key === "kills" || key === "aces" || key === "digs" || key === "blocks" || key === "blockAssists" || key === "sr3") {
+    return "positive";
+  }
+  if (key === "errors" || key === "sre" || key === "serveErrors" || key === "blockErrors") {
+    return "error";
+  }
+  return "neutral";
+}
+
 function sanitizeLine(raw: unknown): StatLine {
   const line: StatLine = { ...EMPTY_LINE };
   if (!raw || typeof raw !== "object") return line;
@@ -2588,50 +2598,21 @@ export default function App() {
     borderBottom: `1px solid ${theme.border.subtle}`,
   };
 
-  const tapButtonStyle = (kind: StatKey): CSSProperties => {
-    let borderColor = theme.border.default;
-    let background = theme.bg.subtle;
-    if (kind === "kills" || kind === "aces") {
-      borderColor = theme.border.strong;
-      background = theme.fill.successSubtle;
-    } else if (
-      kind === "errors" ||
-      kind === "sre" ||
-      kind === "serveErrors" ||
-      kind === "blockErrors"
-    ) {
-      background = theme.fill.dangerSubtle;
-    } else if (
-      kind === "assists" ||
-      kind === "digs" ||
-      kind === "sr" ||
-      kind === "sr3" ||
-      kind === "sr2" ||
-      kind === "sr1" ||
-      kind === "serveInPlay"
-    ) {
-      background = theme.fill.accentSubtle;
-    } else if (kind === "blocks" || kind === "blockAssists") {
-      background = theme.fill.warningSubtle;
-    }
-    return {
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 2,
-      padding: "8px 4px",
-      minHeight: 52,
-      borderRadius: theme.radius.md,
-      border: `1px solid ${borderColor}`,
-      background,
-      color: theme.text.primary,
-      cursor: isMatchView ? "not-allowed" : "pointer",
-      opacity: isMatchView ? 0.55 : 1,
-      fontFamily: theme.font.family,
-      transition: `background ${theme.motion.hover} ${theme.motion.easing}`,
-    };
-  };
+  const categoryButtonStyle = (): CSSProperties => ({
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 2,
+    padding: "4px 2px",
+    minHeight: 44,
+    width: "100%",
+    borderRadius: theme.radius.md,
+    cursor: isMatchView ? "not-allowed" : "pointer",
+    opacity: isMatchView ? 0.55 : 1,
+    fontFamily: theme.font.family,
+    transition: `background ${theme.motion.hover} ${theme.motion.easing}`,
+  });
 
   const inlineActionStyle = (highlighted: boolean): CSSProperties => ({
     padding: "3px 8px",
@@ -2682,20 +2663,13 @@ export default function App() {
       <button
         type="button"
         disabled={isMatchView}
-        className="av-tap av-stat-btn"
+        className={`av-tap av-stat-btn av-stat-btn-${kind}`}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`${menu.label} for ${player.name}`}
         onClick={(event) => toggleStatMenu(kind, player.id, event.currentTarget, 280)}
         title={`${menu.label}: ${categorySummary(kind, line)}`}
-        style={{
-          ...tapButtonStyle(kind === "attack" ? "kills" : kind === "defense" ? "blocks" : kind === "receive" ? "sr3" : "serveInPlay"),
-          alignItems: "center",
-          justifyContent: "center",
-          padding: "4px 2px",
-          minHeight: 44,
-          width: "100%",
-        }}
+        style={categoryButtonStyle()}
       >
         <span className="av-stat-acronym">{menu.acronym}</span>
         <span className="av-stat-full">{menu.label}</span>
@@ -2704,7 +2678,6 @@ export default function App() {
           style={{
             fontFamily: theme.font.mono,
             fontSize: theme.font.caption.fontSize,
-            color: theme.text.secondary,
             textAlign: "center",
           }}
         >
@@ -3508,8 +3481,10 @@ export default function App() {
                     <div style={{ marginTop: 4 }}>
                       <button
                         type="button"
+                        className={awaitingReplace ? undefined : "av-sub-out-btn"}
+                        data-active={isSelectedOut ? "true" : undefined}
                         onClick={() => handleOnCourtSubClick(player.id)}
-                        style={inlineActionStyle(isSelectedOut || awaitingReplace)}
+                        style={awaitingReplace ? inlineActionStyle(true) : undefined}
                       >
                         {awaitingReplace
                           ? "Replace"
@@ -4154,7 +4129,7 @@ export default function App() {
             if (!player) return null;
             const line = getPlayerLineForView(player.id, activeView);
             const options = STAT_MENUS[statMenu.kind].options;
-            const menuClass = "av-stat-menu";
+            const menuClass = `av-stat-menu av-stat-menu-${statMenu.kind}`;
             const menuLabel = `${STAT_MENUS[statMenu.kind].label} for ${player.name}`;
             return (
               <div
@@ -4163,12 +4138,13 @@ export default function App() {
                 aria-label={menuLabel}
                 style={{ top: statMenu.top, left: statMenu.left }}
               >
+                <div className="av-stat-menu-head">{STAT_MENUS[statMenu.kind].label}</div>
                 {options.map((option) => (
                   <button
                     key={option.key}
                     type="button"
                     role="menuitem"
-                    className="av-sr-option"
+                    className={`av-sr-option av-sr-option-${statOptionTone(option.key)}`}
                     onClick={() => {
                       recordTap(player, option.key);
                       setStatMenu(null);
@@ -4213,7 +4189,7 @@ export default function App() {
             <div className="av-sheet-actions">
               <button
                 type="button"
-                className="btn btn-quiet"
+                className="btn btn-quiet av-sub-out-confirm"
                 onClick={() => {
                   setSubbingInId(null);
                   setSubbingOutId(subOutPlayer.id);

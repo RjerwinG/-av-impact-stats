@@ -549,7 +549,11 @@ export function BasketballSheet({ club, theme }: { club: ClubProfile; theme: Gro
                         {player.position.trim() ? <span>{player.position.trim()}</span> : null}
                       </div>
                       <b>{stats.pts} PTS</b>
-                      <button type="button" onClick={() => onCourtSub(player.id)}>
+                      <button
+                        type="button"
+                        className={selected ? undefined : "av-sub-out-btn"}
+                        onClick={() => onCourtSub(player.id)}
+                      >
                         {selected ? "Replace" : "Sub Out"}
                       </button>
                     </header>
@@ -589,7 +593,13 @@ export function BasketballSheet({ club, theme }: { club: ClubProfile; theme: Gro
                     >
                       <div>
                         <div style={{ fontWeight: 700, fontSize: 14 }}>{playerTag(player)}</div>
-                        <button type="button" onClick={() => onCourtSub(player.id)} style={{ marginTop: 4, fontSize: 12, fontWeight: 700 }}>
+                        <button
+                          type="button"
+                          className={pendingIn ? undefined : "av-sub-out-btn bb-board-sub-out"}
+                          data-active={selectedOut ? "true" : undefined}
+                          onClick={() => onCourtSub(player.id)}
+                          style={{ marginTop: 4, fontSize: 12, fontWeight: 700 }}
+                        >
                           {pendingIn ? "Replace" : selectedOut ? "Subbing Out" : "Sub Out"}
                         </button>
                       </div>
@@ -764,7 +774,7 @@ export function BasketballSheet({ club, theme }: { club: ClubProfile; theme: Gro
       {subOutPlayer ? (
         <div className="av-modal-back" role="presentation" onClick={() => setSubOutId(null)}>
           <div
-            className="av-modal"
+            className="av-modal av-sub-modal"
             role="dialog"
             aria-modal="true"
             aria-labelledby="bb-sub-title"
@@ -783,7 +793,7 @@ export function BasketballSheet({ club, theme }: { club: ClubProfile; theme: Gro
               ))}
             </ul>
             <div className="av-sheet-actions">
-              <button type="button" className="btn btn-quiet" onClick={() => { move(subOutPlayer.id, false); setSubOutId(null); }}>
+              <button type="button" className="btn btn-quiet av-sub-out-confirm" onClick={() => { move(subOutPlayer.id, false); setSubOutId(null); }}>
                 Just Sub Out
               </button>
               <button type="button" className="btn btn-quiet" onClick={() => setSubOutId(null)}>
