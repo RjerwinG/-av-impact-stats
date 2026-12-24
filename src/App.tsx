@@ -3568,7 +3568,7 @@ export default function App() {
                     marginBottom: 4,
                   }}
                 >
-                  <div>
+                  <div className="av-lineup-id">
                     <div
                       className="av-player-label"
                       style={{
@@ -3586,7 +3586,7 @@ export default function App() {
                         colorIndex={rosterColorIndex(players, player.id)}
                       />
                     </div>
-                    <div className="av-lineup-actions" style={{ marginTop: 4 }}>
+                    <div className="av-lineup-actions">
                       <span className="av-libero-for">
                         {liberoOnCourt && liberoReplaced
                           ? `for ${formatOnCourtName(liberoReplaced.name)}`
@@ -3686,7 +3686,7 @@ export default function App() {
                     marginBottom: 4,
                   }}
                 >
-                  <div>
+                  <div className="av-lineup-id">
                     <div
                       className="av-player-label"
                       style={{
@@ -3714,7 +3714,7 @@ export default function App() {
                         colorIndex={rosterColorIndex(players, player.id)}
                       />
                     </div>
-                    <div className="av-lineup-actions" style={{ marginTop: 4 }}>
+                    <div className="av-lineup-actions">
                       {coveredByLibero ? (
                         <span className="av-libero-for">libero covering</span>
                       ) : null}

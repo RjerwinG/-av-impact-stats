@@ -2,30 +2,39 @@ import SwiftUI
 
 struct MatchFlowView: View {
     @Environment(MatchStore.self) private var store
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var compactCourt: Bool { verticalSizeClass == .compact }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: compactCourt ? 3 : 4) {
                     ScoreboardView()
                     setPicker
-                    shorthandBar
+                    if !compactCourt {
+                        shorthandBar
+                    }
                     courtSection
                     benchSection
                 }
-                .padding(10)
-                .padding(.bottom, 72)
+                .padding(.horizontal, compactCourt ? 6 : 8)
+                .padding(.top, compactCourt ? 2 : 6)
+                .padding(.bottom, compactCourt ? 52 : 88)
             }
             .background(ImpactTheme.page.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(compactCourt ? .hidden : .automatic, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
                         Text("Impact Stats")
-                            .font(.headline)
-                        Text(store.snapshot.clubName)
-                            .font(.caption)
-                            .foregroundStyle(ImpactTheme.secondaryText)
+                            .font(compactCourt ? .caption.weight(.semibold) : .headline)
+                        if !compactCourt {
+                            Text(store.snapshot.clubName)
+                                .font(.caption)
+                                .foregroundStyle(ImpactTheme.secondaryText)
+                        }
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -58,7 +67,7 @@ struct MatchFlowView: View {
                     store.setActiveView(view)
                 }
                 .font(.caption.weight(store.snapshot.activeView == view ? .heavy : .semibold))
-                .frame(maxWidth: .infinity, minHeight: 36)
+                .frame(maxWidth: .infinity, minHeight: compactCourt ? 22 : 28)
                 .background(store.snapshot.activeView == view ? ImpactTheme.primary : ImpactTheme.secondary.opacity(0.12))
                 .foregroundStyle(store.snapshot.activeView == view ? Color.white : ImpactTheme.text)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -150,13 +159,15 @@ struct MatchFlowView: View {
     }
 
     private var courtSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: compactCourt ? 2 : 3) {
             rotationBar
             if let libero = store.designatedLibero {
                 LiberoStatCard(player: libero)
             }
-            Text("In Game (\(store.onCourtPlayers.count)/\(RosterDefaults.maxOnCourt))")
-                .font(.caption.weight(.semibold))
+            if !compactCourt {
+                Text("In Game (\(store.onCourtPlayers.count)/\(RosterDefaults.maxOnCourt))")
+                    .font(.caption.weight(.semibold))
+            }
             ForEach(store.onCourtPlayers) { player in
                 PlayerStatCard(player: player)
             }
@@ -172,7 +183,7 @@ struct MatchFlowView: View {
         let canBringIn = libero != nil && !liberoOnCourt && RotationLogic.liberoTargetId(rotation) != nil
         let canTakeOut = liberoOnCourt
 
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: compactCourt ? 2 : 4) {
             HStack(spacing: 8) {
                 Button("Rotate") { store.advanceRotation() }
                     .font(.caption.weight(.heavy))
@@ -185,8 +196,34 @@ struct MatchFlowView: View {
                     .foregroundStyle(ImpactTheme.secondaryText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
+                if compactCourt {
+                    Text("Libero")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(ImpactTheme.secondaryText)
+                    Picker("Designated libero", selection: liberoBinding) {
+                        Text("None").tag(Optional<String>.none)
+                        ForEach(store.snapshot.players) { player in
+                            Text(player.number.isEmpty ? player.name : "#\(player.number) \(player.shortCourtName)")
+                                .tag(Optional(player.id))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("liberoPicker")
+                    if canBringIn {
+                        Button("Libero In") { store.bringLiberoIn() }
+                            .font(.caption2.weight(.bold))
+                            .accessibilityIdentifier("liberoInButton")
+                    }
+                    if canTakeOut {
+                        Button("Libero Out") { store.takeLiberoOut() }
+                            .font(.caption2.weight(.bold))
+                            .accessibilityIdentifier("liberoOutButton")
+                    }
+                }
                 Spacer(minLength: 0)
             }
+            if !compactCourt {
             HStack(spacing: 8) {
                 Text("Libero")
                     .font(.caption2.weight(.semibold))
@@ -213,23 +250,26 @@ struct MatchFlowView: View {
                 }
                 Spacer(minLength: 0)
             }
-            if let libero {
-                Text(
-                    liberoOnCourt
-                        ? "L \(libero.shortCourtName)\(replaced.map { " for \($0.shortCourtName)" } ?? "")"
-                        : "L \(libero.shortCourtName) on bench\(replaced.map { " · covers \($0.shortCourtName)" } ?? "")"
-                )
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(Color(hex: "#0F766E"))
-                .accessibilityIdentifier("liberoStatus")
-            } else {
-                Text("No libero designated")
-                    .font(.caption2)
-                    .foregroundStyle(ImpactTheme.secondaryText)
+            }
+            if !compactCourt {
+                if let libero {
+                    Text(
+                        liberoOnCourt
+                            ? "L \(libero.shortCourtName)\(replaced.map { " for \($0.shortCourtName)" } ?? "")"
+                            : "L \(libero.shortCourtName) on bench\(replaced.map { " · covers \($0.shortCourtName)" } ?? "")"
+                    )
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(Color(hex: "#0F766E"))
                     .accessibilityIdentifier("liberoStatus")
+                } else {
+                    Text("No libero designated")
+                        .font(.caption2)
+                        .foregroundStyle(ImpactTheme.secondaryText)
+                        .accessibilityIdentifier("liberoStatus")
+                }
             }
         }
-        .padding(8)
+        .padding(compactCourt ? 4 : 6)
         .background(ImpactTheme.card)
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .accessibilityElement(children: .contain)
@@ -264,6 +304,8 @@ struct MatchFlowView: View {
 
 struct ScoreboardView: View {
     @Environment(MatchStore.self) private var store
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    private var compactScoreboard: Bool { verticalSizeClass == .compact }
 
     var body: some View {
         let isMatch = store.isMatchView
@@ -287,7 +329,7 @@ struct ScoreboardView: View {
                 .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(12)
+        .padding(compactScoreboard ? 4 : 10)
         .background(ImpactTheme.secondary)
         .foregroundStyle(.white)
         .clipShape(RoundedRectangle(cornerRadius: 12))

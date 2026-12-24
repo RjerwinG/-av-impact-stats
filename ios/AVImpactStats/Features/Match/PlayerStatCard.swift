@@ -2,7 +2,9 @@ import SwiftUI
 
 struct PlayerStatCard: View {
     @Environment(MatchStore.self) private var store
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     let player: Player
+    private var compact: Bool { verticalSizeClass == .compact }
 
     var body: some View {
         let line = store.line(for: player.id)
@@ -37,17 +39,19 @@ struct PlayerStatCard: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.65)
                     }
-                    if coveredByLibero {
+                    if coveredByLibero && !compact {
                         Text("libero covering")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(Color(hex: "#0F766E"))
                     }
-                    Text(pct)
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(toneColor(tone))
-                        .accessibilityIdentifier("hitPct-\(player.id)")
+                    if !compact {
+                        Text(pct)
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(toneColor(tone))
+                            .accessibilityIdentifier("hitPct-\(player.id)")
+                    }
                 }
-                .frame(minWidth: 86, alignment: .leading)
+                .frame(minWidth: compact ? 78 : 86, alignment: .leading)
                 categoryMenu(.attack, summary: "\(line.kills)")
                 categoryMenu(.defense, summary: "\(line.digs)")
                 categoryMenu(.receive, summary: StatCalculator.formatPassRating(line))
@@ -62,8 +66,8 @@ struct PlayerStatCard: View {
                 .accessibilityLabel("Sub Out")
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 6)
+        .padding(.vertical, compact ? 2 : 3)
         .background(Color(hex: RosterDefaults.colorHex(for: player.id)).opacity(0.12))
         .overlay(alignment: .leading) {
             Rectangle()
@@ -88,7 +92,7 @@ struct PlayerStatCard: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             }
-            .frame(width: 40, height: 40)
+            .frame(width: compact ? 34 : 40, height: compact ? 24 : 32)
             .background(ImpactTheme.card)
             .clipShape(RoundedRectangle(cornerRadius: 8))
         }
@@ -109,7 +113,9 @@ struct PlayerStatCard: View {
 
 struct LiberoStatCard: View {
     @Environment(MatchStore.self) private var store
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     let player: Player
+    private var compact: Bool { verticalSizeClass == .compact }
 
     var body: some View {
         let line = store.line(for: player.id)
@@ -118,10 +124,12 @@ struct LiberoStatCard: View {
         let replaced = store.snapshot.players.first { $0.id == store.rotation.liberoReplacedId }
         let covering = store.rotation.isLiberoActive
 
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Libero")
-                .font(.caption2.weight(.heavy))
-                .foregroundStyle(Color(hex: "#0F766E"))
+        VStack(alignment: .leading, spacing: 2) {
+            if !compact {
+                Text("Libero")
+                    .font(.caption2.weight(.heavy))
+                    .foregroundStyle(Color(hex: "#0F766E"))
+            }
             HStack(spacing: 6) {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) {
@@ -138,7 +146,14 @@ struct LiberoStatCard: View {
                             .font(.caption.weight(.semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.65)
+                        if compact, covering, let replaced {
+                            Text("for \(replaced.shortCourtName)")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(Color(hex: "#0F766E"))
+                                .lineLimit(1)
+                        }
                     }
+                    if !compact {
                     Text(
                         covering && replaced != nil
                             ? "for \(replaced!.shortCourtName)"
@@ -148,19 +163,22 @@ struct LiberoStatCard: View {
                     )
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(Color(hex: "#0F766E"))
-                    Text(pct)
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(ImpactTheme.secondaryText)
+                    }
+                    if !compact {
+                        Text(pct)
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(ImpactTheme.secondaryText)
+                    }
                 }
-                .frame(minWidth: 86, alignment: .leading)
+                .frame(minWidth: compact ? 78 : 86, alignment: .leading)
                 categoryMenu(.attack, summary: "\(line.kills)")
                 categoryMenu(.defense, summary: "\(line.digs)")
                 categoryMenu(.receive, summary: StatCalculator.formatPassRating(line))
                 categoryMenu(.serve, summary: "\(line.aces)")
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 6)
+        .padding(.vertical, compact ? 2 : 3)
         .background(Color(hex: "#0F766E").opacity(0.10))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
@@ -184,7 +202,7 @@ struct LiberoStatCard: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             }
-            .frame(width: 40, height: 40)
+            .frame(width: compact ? 34 : 40, height: compact ? 24 : 32)
             .background(ImpactTheme.card)
             .clipShape(RoundedRectangle(cornerRadius: 8))
         }

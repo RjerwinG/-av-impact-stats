@@ -2169,6 +2169,183 @@ h1::before {
   }
 }
 
+.av-lineup-id {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .page:has(.av-volley-board) {
+    padding: 4px 6px calc(8px + env(safe-area-inset-bottom));
+  }
+  .page:has(.av-volley-board) .app-brand {
+    padding-bottom: 2px;
+    gap: 8px;
+  }
+  .page:has(.av-volley-board) .app-brand h1 {
+    font-size: 1rem;
+  }
+  .page:has(.av-volley-board) .club-badge {
+    width: 32px !important;
+    height: 32px !important;
+  }
+  .page:has(.av-volley-board) .app-toolbar {
+    margin-top: 4px;
+    gap: 6px;
+  }
+  .page:has(.av-volley-board) .app-tabs button,
+  .page:has(.av-volley-board) .sport-switch select {
+    min-height: 28px;
+  }
+  .page:has(.av-volley-board) .av-section-reset .btn {
+    min-height: 28px;
+    padding: 2px 8px;
+    font-size: 12px;
+  }
+  .page:has(.av-volley-board) .av-set-picker {
+    margin-top: 6px !important;
+    gap: 4px !important;
+  }
+  .page:has(.av-volley-board) .av-set-picker button {
+    min-height: 28px !important;
+    font-size: 11px !important;
+    padding: 2px 4px !important;
+  }
+  .page:has(.av-volley-board) .av-undo-wrap {
+    margin-top: 4px !important;
+    gap: 4px !important;
+  }
+  .page:has(.av-volley-board) .av-rotation-bar {
+    margin: 4px 0 2px;
+    gap: 4px;
+  }
+  .page:has(.av-volley-board) .av-libero-slot {
+    margin: 2px 0 4px;
+    padding: 3px;
+  }
+  .page:has(.av-volley-board) .av-libero-slot-label {
+    display: none;
+  }
+  .page:has(.av-volley-board) .av-lineup-id {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+  }
+  .page:has(.av-volley-board) .av-lineup-actions {
+    margin-top: 0 !important;
+  }
+  .page:has(.av-volley-board) .av-board-row {
+    grid-template-columns: minmax(108px, 1.55fr) repeat(4, 40px) 34px !important;
+    padding: 2px 3px !important;
+    margin-bottom: 2px !important;
+  }
+  .page:has(.av-volley-board) .av-volley-board .av-libero-for {
+    display: none;
+  }
+  .page:has(.av-volley-board) .av-libero-slot .av-libero-for {
+    display: inline;
+  }
+  .page:has(.av-volley-board) .av-stat-btn {
+    min-height: 34px !important;
+    height: 34px !important;
+  }
+  .page:has(.av-volley-board) .av-board-row > div:last-child div:last-child {
+    display: none;
+  }
+  .page:has(.av-volley-board) .av-jersey-num,
+  .page:has(.av-volley-board) .av-libero-slot .av-jersey-num {
+    font-size: 14px !important;
+    min-height: 18px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .page:has(.av-volley-board) {
+    padding: 1px 4px 2px;
+  }
+  .page:has(.av-volley-board) .app-brand,
+  .page:has(.av-volley-board) .app-tabs,
+  .page:has(.av-volley-board) .av-section-reset,
+  .page:has(.av-volley-board) .av-undo-wrap,
+  .page:has(.av-volley-board) .av-libero-slot-label {
+    display: none !important;
+  }
+  .page:has(.av-volley-board) .app-toolbar {
+    margin-top: 0;
+    gap: 4px;
+  }
+  .page:has(.av-volley-board) .sport-switch select {
+    min-height: 22px;
+    min-width: 108px;
+    font-size: 11px;
+  }
+  .page:has(.av-volley-board) .section {
+    padding: 2px 3px;
+    margin: 0;
+  }
+  .page:has(.av-volley-board) .av-set-picker {
+    margin-top: 2px !important;
+    gap: 3px !important;
+  }
+  .page:has(.av-volley-board) .av-set-picker button {
+    min-height: 22px !important;
+    font-size: 10px !important;
+    padding: 1px 3px !important;
+    border-width: 1px !important;
+  }
+  .page:has(.av-volley-board) .av-rotation-bar {
+    margin: 2px 0;
+    gap: 4px;
+  }
+  .page:has(.av-volley-board) .av-rotate-btn,
+  .page:has(.av-volley-board) .av-libero-btn,
+  .page:has(.av-volley-board) .av-libero-pick select {
+    min-height: 20px;
+    font-size: 10px;
+    padding: 0 6px;
+  }
+  .page:has(.av-volley-board) .av-libero-slot {
+    margin: 1px 0 2px;
+    padding: 2px;
+  }
+  .page:has(.av-volley-board) .av-lineup-id {
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+  }
+  .page:has(.av-volley-board) .av-board-row {
+    grid-template-columns: minmax(168px, 1.6fr) repeat(4, minmax(70px, 1fr)) 42px !important;
+    padding: 1px 3px !important;
+    margin-bottom: 1px !important;
+    gap: 3px !important;
+  }
+  .page:has(.av-volley-board) .av-volley-board .av-libero-for {
+    display: none;
+  }
+  .page:has(.av-volley-board) .av-stat-btn {
+    min-height: 26px !important;
+    height: 26px !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+  }
+  .page:has(.av-volley-board) .av-board-row > div:last-child div:last-child {
+    display: none;
+  }
+  .page:has(.av-volley-board) .av-jersey-num {
+    font-size: 13px !important;
+    min-height: 16px;
+  }
+  .page:has(.av-volley-board) .av-sub-out-btn {
+    padding: 0 5px !important;
+    font-size: 10px !important;
+    min-height: 18px;
+  }
+}
+
 @media print {
   .page, .section, body {
     background: #fff !important;
