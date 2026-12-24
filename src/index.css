@@ -1985,6 +1985,7 @@ h1::before {
 }
 
 .av-rotate-btn,
+.av-reset-pos-btn,
 .av-libero-btn {
   min-height: 32px;
   padding: 4px 10px;
@@ -2000,6 +2001,11 @@ h1::before {
 .av-libero-btn {
   background: #0f766e;
   border-color: #0f766e;
+}
+
+.av-reset-pos-btn {
+  background: #334155;
+  border-color: #334155;
 }
 
 .av-rotation-serve,
@@ -2121,6 +2127,7 @@ h1::before {
     gap: 4px;
   }
   .av-rotate-btn,
+  .av-reset-pos-btn,
   .av-libero-btn,
   .av-libero-pick select {
     min-height: 26px;
@@ -2149,6 +2156,7 @@ h1::before {
     gap: 4px;
   }
   .av-rotate-btn,
+  .av-reset-pos-btn,
   .av-libero-btn,
   .av-libero-pick select {
     min-height: 22px;
@@ -2268,8 +2276,23 @@ h1::before {
     gap: 4px !important;
   }
   .page:has(.av-volley-board) .av-rotation-bar {
-    margin: 4px 0 2px;
-    gap: 4px;
+    margin: 2px 0 1px;
+    gap: 3px;
+  }
+  .page:has(.av-volley-board) .av-libero-status {
+    display: none;
+  }
+  .page:has(.av-volley-board) .av-reset-pos-btn {
+    padding: 2px 6px;
+    font-size: 10px;
+  }
+  .page:has(.av-volley-board) .av-board-row {
+    padding: 1px 3px !important;
+    margin-bottom: 1px !important;
+  }
+  .page:has(.av-volley-board) .av-stat-btn {
+    min-height: 30px !important;
+    height: 30px !important;
   }
   .page:has(.av-volley-board) .av-libero-slot {
     margin: 2px 0 4px;
@@ -2350,6 +2373,7 @@ h1::before {
     gap: 4px;
   }
   .page:has(.av-volley-board) .av-rotate-btn,
+  .page:has(.av-volley-board) .av-reset-pos-btn,
   .page:has(.av-volley-board) .av-libero-btn,
   .page:has(.av-volley-board) .av-libero-pick select {
     min-height: 20px;

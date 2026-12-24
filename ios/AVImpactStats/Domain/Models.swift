@@ -242,6 +242,10 @@ struct MatchSnapshot: Codable, Equatable {
     var clubName: String
     var opponentName: String
     var rotation: RotationState?
+    var startingRotations: [String: RotationState]?
+    var rotatedSets: [String: Bool]?
+    var positionUndo: PositionUndoState?
+    var lastLineupAction: String?
 
     static func empty() -> MatchSnapshot {
         var stats: [String: [String: StatLine]] = [:]
@@ -259,9 +263,18 @@ struct MatchSnapshot: Codable, Equatable {
             scores: scores,
             clubName: "Home Club",
             opponentName: "Opponent",
-            rotation: RotationState.sanitized(nil, players: RosterDefaults.players)
+            rotation: RotationState.sanitized(nil, players: RosterDefaults.players),
+            startingRotations: nil,
+            rotatedSets: nil,
+            positionUndo: nil,
+            lastLineupAction: nil
         )
     }
+}
+
+struct PositionUndoState: Codable, Equatable {
+    var rotation: RotationState
+    var onCourt: [String: Bool]
 }
 
 enum RosterDefaults {

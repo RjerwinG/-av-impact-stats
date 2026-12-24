@@ -46,8 +46,10 @@ import {
   positionOf,
   removePlayerFromRotation,
   replaceInRotation,
+  restoreStartingLineup,
   rotateOnce,
   sanitizeRotation,
+  sanitizeStartingRotations,
   servingPlayerId,
   startingSixPlayers,
   syncStartingSix,
@@ -1442,6 +1444,41 @@ export default function App() {
     const loadedPlayers = Array.isArray(SAVED?.players) ? migrateSavedPlayers(SAVED.players) : DEFAULT_PLAYERS;
     return sanitizeRotation(SAVED?.rotation, loadedPlayers);
   });
+  const [startingRotations, setStartingRotations] = useState<Record<SetId, RotationState>>(() => {
+    const loadedPlayers = Array.isArray(SAVED?.players) ? migrateSavedPlayers(SAVED.players) : DEFAULT_PLAYERS;
+    const loadedRotation = sanitizeRotation(SAVED?.rotation, loadedPlayers);
+    return sanitizeStartingRotations(SAVED?.startingRotations, loadedPlayers, loadedRotation);
+  });
+  const [rotatedSets, setRotatedSets] = useState<Partial<Record<SetId, boolean>>>(() => {
+    const raw = SAVED?.rotatedSets;
+    if (!raw || typeof raw !== "object") return {};
+    const rec = raw as Record<string, unknown>;
+    const next: Partial<Record<SetId, boolean>> = {};
+    for (const setId of SET_IDS) next[setId] = rec[setId] === true;
+    return next;
+  });
+  const [positionUndo, setPositionUndo] = useState<{
+    rotation: RotationState;
+    onCourt: Record<string, boolean>;
+  } | null>(() => {
+    const raw = SAVED?.positionUndo;
+    if (!raw || typeof raw !== "object") return null;
+    const rec = raw as { rotation?: unknown; onCourt?: unknown };
+    if (!rec.onCourt || typeof rec.onCourt !== "object") return null;
+    const loadedPlayers = Array.isArray(SAVED?.players) ? migrateSavedPlayers(SAVED.players) : DEFAULT_PLAYERS;
+    return {
+      rotation: sanitizeRotation(rec.rotation, loadedPlayers),
+      onCourt: rec.onCourt as Record<string, boolean>,
+    };
+  });
+  const [lastLineupAction, setLastLineupAction] = useState<"positions" | null>(() =>
+    SAVED?.lastLineupAction === "positions" ? "positions" : null
+  );
+  const [lineupSetId, setLineupSetId] = useState<SetId>(() =>
+    typeof SAVED?.activeView === "string" && SAVED.activeView !== "match"
+      ? (SAVED.activeView as SetId)
+      : "set1"
+  );
   const [stats, setStats] = useState<StatsBySet>(() => {
     const s = SAVED?.stats;
     if (!s || typeof s !== "object") return createEmptyStats();
@@ -1499,12 +1536,44 @@ export default function App() {
     try {
       window.localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ matchLabel, activeView, players, stats, history, swearCount, scores, rotation })
+        JSON.stringify({
+          matchLabel,
+          activeView,
+          players,
+          stats,
+          history,
+          swearCount,
+          scores,
+          rotation,
+          startingRotations,
+          rotatedSets,
+          positionUndo,
+          lastLineupAction,
+        })
       );
     } catch {
       // storage unavailable; nothing to do
     }
-  }, [matchLabel, activeView, players, stats, history, swearCount, scores, rotation]);
+  }, [
+    matchLabel,
+    activeView,
+    players,
+    stats,
+    history,
+    swearCount,
+    scores,
+    rotation,
+    startingRotations,
+    rotatedSets,
+    positionUndo,
+    lastLineupAction,
+  ]);
+
+  useEffect(() => {
+    if (activeView === "match") return;
+    setLineupSetId(activeView);
+    setStartingRotations((prev) => (prev[activeView] ? prev : { ...prev, [activeView]: rotation }));
+  }, [activeView, rotation]);
 
   useEffect(() => {
     saveClub(typeof window === "undefined" ? null : window.localStorage, club);
@@ -1609,6 +1678,7 @@ export default function App() {
   }));
 
   const recordInto = (targetSet: SetId, player: Player, stat: StatKey, swears = 0) => {
+    setLastLineupAction(null);
     setStats((prev: StatsBySet) => {
       const setMap = prev[targetSet];
       const existing = setMap[player.id] ?? EMPTY_LINE;
@@ -2035,6 +2105,17 @@ export default function App() {
   };
 
   const undoLast = () => {
+    if (lastLineupAction === "positions" && positionUndo) {
+      const restoredPlayers = players.map((player: Player) => ({
+        ...player,
+        onCourt: positionUndo.onCourt[player.id] ?? player.onCourt,
+      }));
+      setPlayers(restoredPlayers);
+      setRotation(sanitizeRotation(positionUndo.rotation, restoredPlayers));
+      setPositionUndo(null);
+      setLastLineupAction(null);
+      return;
+    }
     if (history.length === 0) return;
     const last = history[history.length - 1];
     setStats((prev: StatsBySet) => {
@@ -2079,6 +2160,10 @@ export default function App() {
           swearCount: next.swearCount,
           scores: next.scores ?? scores,
           rotation: next.rotation ?? rotation,
+          startingRotations,
+          rotatedSets,
+          positionUndo,
+          lastLineupAction,
         })
       );
     } catch {
@@ -2092,6 +2177,8 @@ export default function App() {
     setHistory(next.history);
     setSwearCount(next.swearCount);
     setScores(next.scores);
+    if (activeView === "match") setRotatedSets({});
+    else setRotatedSets((prev) => ({ ...prev, [activeView]: false }));
     persistGame(next);
   };
 
@@ -2100,9 +2187,31 @@ export default function App() {
     setScores((prev) => bumpSetScore(prev, activeView, side, delta));
   };
 
-  const applyLineup = (nextPlayers: Player[], nextRotation: RotationState) => {
+  const setHasStartedPlay = (setId: SetId) => {
+    if (rotatedSets[setId]) return true;
+    if (history.some((entry: HistoryEntry) => entry.setId === setId)) return true;
+    const score = scores[setId];
+    return Boolean(score && (score.home > 0 || score.away > 0));
+  };
+
+  const rememberStartingRotation = (setId: SetId, nextRotation: RotationState) => {
+    if (setHasStartedPlay(setId)) return;
+    setStartingRotations((prev) => ({ ...prev, [setId]: nextRotation }));
+  };
+
+  const applyLineup = (
+    nextPlayers: Player[],
+    nextRotation: RotationState,
+    options?: { startedPlay?: boolean }
+  ) => {
+    const sanitized = sanitizeRotation(nextRotation, nextPlayers);
     setPlayers(nextPlayers);
-    setRotation(sanitizeRotation(nextRotation, nextPlayers));
+    setRotation(sanitized);
+    if (options?.startedPlay) {
+      setRotatedSets((prev) => ({ ...prev, [lineupSetId]: true }));
+      return;
+    }
+    rememberStartingRotation(lineupSetId, sanitized);
   };
 
   const performSwap = (outId: string, inId: string) => {
@@ -2130,16 +2239,34 @@ export default function App() {
 
   const advanceRotation = () => {
     const lined = rotateOnce(rotation, players);
-    applyLineup(lined.players as Player[], lined.rotation);
+    applyLineup(lined.players as Player[], lined.rotation, { startedPlay: true });
   };
 
   const changePlayerPosition = (playerId: string) => {
-    setRotation((prev) => cyclePlayerPosition(prev, playerId));
+    const nextRotation = cyclePlayerPosition(rotation, playerId);
+    applyLineup(players, nextRotation);
+  };
+
+  const resetPositions = () => {
+    const start = startingRotations[lineupSetId] ?? rotation;
+    const confirmed = window.confirm(
+      "Reset player positions to the starting rotation for this set? Stats, scores, names, and position codes will stay."
+    );
+    if (!confirmed) return;
+    const onCourt: Record<string, boolean> = {};
+    for (const player of players) onCourt[player.id] = player.onCourt;
+    setPositionUndo({ rotation, onCourt });
+    setLastLineupAction("positions");
+    const lined = restoreStartingLineup(start, players);
+    setPlayers(lined.players as Player[]);
+    setRotation(lined.rotation);
   };
 
   const chooseLibero = (liberoId: string) => {
     const previousLiberoId = rotation.liberoId;
-    setRotation((prev) => designateLibero(prev, liberoId || null));
+    const nextRotation = designateLibero(rotation, liberoId || null);
+    setRotation(nextRotation);
+    rememberStartingRotation(lineupSetId, nextRotation);
     setPlayers((prev: Player[]) =>
       prev.map((player: Player) => {
         if (liberoId && player.id === liberoId) return { ...player, positionCode: "L" };
@@ -2231,11 +2358,15 @@ export default function App() {
             : player
         )
       );
-      setRotation((prev) => designateLibero(prev, id));
+      const nextRotation = designateLibero(rotation, id);
+      setRotation(nextRotation);
+      rememberStartingRotation(lineupSetId, nextRotation);
       return;
     }
     if (rotation.liberoId === id) {
-      setRotation((prev) => designateLibero(prev, null));
+      const nextRotation = designateLibero(rotation, null);
+      setRotation(nextRotation);
+      rememberStartingRotation(lineupSetId, nextRotation);
     }
   };
 
@@ -2414,6 +2545,9 @@ export default function App() {
       setSwearCount(restoredTally);
       setScores(restoredScores);
       setRotation(restoredRotation);
+      if (saved.startingRotations) {
+        setStartingRotations(sanitizeStartingRotations(saved.startingRotations, syncedPlayers, restoredRotation));
+      }
       persistGame({
         stats: restoredStats,
         history: restoredHistory,
@@ -3506,12 +3640,14 @@ export default function App() {
           </div>
           <Button
             label={
-              lastEntry
-                ? `Undo (${lastEntry.playerLabel} ${STAT_LABELS[lastEntry.stat]})`
-                : "Undo"
+              lastLineupAction === "positions"
+                ? "Undo"
+                : lastEntry
+                  ? `Undo (${lastEntry.playerLabel} ${STAT_LABELS[lastEntry.stat]})`
+                  : "Undo"
             }
             variant="primary"
-            disabled={!lastEntry}
+            disabled={!lastEntry && lastLineupAction !== "positions"}
             onClick={undoLast}
           />
         </div>
@@ -3580,6 +3716,14 @@ export default function App() {
             aria-label="Advance rotation"
           >
             Rotate
+          </button>
+          <button
+            type="button"
+            className="av-reset-pos-btn"
+            onClick={resetPositions}
+            aria-label="Reset Positions"
+          >
+            Reset Positions
           </button>
           <span className="av-rotation-serve">
             {servingPlayer

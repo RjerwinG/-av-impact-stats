@@ -3,6 +3,7 @@ import SwiftUI
 struct MatchFlowView: View {
     @Environment(MatchStore.self) private var store
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var confirmResetPositions = false
 
     private var compactCourt: Bool { verticalSizeClass == .compact }
 
@@ -47,6 +48,16 @@ struct MatchFlowView: View {
             }
         }
         .accessibilityIdentifier("matchFlowView")
+        .confirmationDialog(
+            "Reset player positions to the starting rotation for this set? Stats, scores, names, and position codes will stay.",
+            isPresented: $confirmResetPositions,
+            titleVisibility: .visible
+        ) {
+            Button("Reset Positions", role: .destructive) {
+                store.resetPositions()
+            }
+            Button("Cancel", role: .cancel) {}
+        }
     }
 
     private var header: some View {
@@ -99,7 +110,7 @@ struct MatchFlowView: View {
                 .tint(ImpactTheme.primary)
                 .accessibilityIdentifier("logShorthand")
                 Button("Undo") { store.undoLast() }
-                    .disabled(store.lastEntry == nil)
+                    .disabled(store.lastEntry == nil && !store.canUndoPositions)
                     .accessibilityIdentifier("undoButton")
                     .accessibilityLabel(undoLabel)
             }
@@ -116,6 +127,9 @@ struct MatchFlowView: View {
     }
 
     private var undoLabel: String {
+        if store.canUndoPositions {
+            return "Undo (Reset Positions)"
+        }
         if let last = store.lastEntry {
             return "Undo (\(last.playerLabel) \(last.stat.shortLabel))"
         }
@@ -191,6 +205,9 @@ struct MatchFlowView: View {
                     .tint(ImpactTheme.secondary)
                     .accessibilityIdentifier("rotateButton")
                     .accessibilityLabel("Advance rotation")
+                Button("Reset Positions") { confirmResetPositions = true }
+                    .font(.caption2.weight(.bold))
+                    .accessibilityIdentifier("resetPositionsButton")
                 Text(serving.map { "Serve: \($0.shortCourtName) · Pos 1" } ?? "Set rotation 1–6")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(ImpactTheme.secondaryText)

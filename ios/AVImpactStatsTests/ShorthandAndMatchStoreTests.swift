@@ -158,6 +158,46 @@ final class ShorthandAndMatchStoreTests: XCTestCase {
         XCTAssertEqual(store.snapshot.players.first { $0.id == "p6" }?.shownPositionCode, "OH")
     }
 
+    func testResetPositionsRestoresStartingLineupWithoutClearingStats() {
+        let store = MatchStore(persistence: MemoryMatchPersistence(), snapshot: .empty())
+        store.updatePlayer(id: "p1", positionCode: "S")
+        store.updatePlayer(id: "p8", positionCode: "L")
+        store.bringLiberoIn()
+        XCTAssertEqual(store.startingRotationForActiveSet().order, ["p1", "p2", "p3", "p4", "p5", "p6"])
+        XCTAssertTrue(store.startingRotationForActiveSet().isLiberoActive)
+
+        store.recordTap(playerID: "p3", stat: .kills)
+        store.bumpScore(side: .home, delta: 1)
+        store.advanceRotation()
+        store.swap(outID: "p2", inID: "p10")
+        XCTAssertEqual(store.rotation.order.first, "p10")
+        XCTAssertEqual(store.line(for: "p3").kills, 1)
+        XCTAssertEqual(store.snapshot.scores["set1"]?.home, 1)
+
+        store.resetPositions()
+        XCTAssertEqual(store.rotation.order, ["p1", "p2", "p3", "p4", "p5", "p6"])
+        XCTAssertTrue(store.rotation.isLiberoActive)
+        XCTAssertEqual(store.rotation.liberoId, "p8")
+        XCTAssertEqual(store.line(for: "p3").kills, 1)
+        XCTAssertEqual(store.snapshot.scores["set1"]?.home, 1)
+        XCTAssertEqual(store.snapshot.history.count, 1)
+        XCTAssertEqual(store.snapshot.players.first { $0.id == "p1" }?.shownPositionCode, "S")
+        XCTAssertEqual(store.snapshot.players.first { $0.id == "p8" }?.shownPositionCode, "L")
+        XCTAssertEqual(store.snapshot.players.first { $0.id == "p1" }?.name, "Mikaela Rae Garcia")
+        XCTAssertEqual(store.snapshot.players.first { $0.id == "p1" }?.number, "1")
+        XCTAssertTrue(store.canUndoPositions)
+
+        store.undoLast()
+        XCTAssertEqual(store.rotation.order.first, "p10")
+        XCTAssertEqual(store.line(for: "p3").kills, 1)
+        XCTAssertEqual(store.snapshot.scores["set1"]?.home, 1)
+
+        store.resetCurrentView()
+        XCTAssertEqual(store.line(for: "p3").kills, 0)
+        XCTAssertEqual(store.snapshot.scores["set1"]?.home, 0)
+        XCTAssertEqual(store.rotation.order.first, "p10")
+    }
+
     private func hits(_ text: String, _ players: [Player]) -> [String] {
         switch ShorthandParser.parse(text, players: players) {
         case .hits(let hits):

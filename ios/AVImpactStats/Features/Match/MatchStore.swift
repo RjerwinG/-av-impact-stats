@@ -27,6 +27,47 @@ final class MatchStore {
         RotationState.sanitized(snapshot.rotation, players: snapshot.players)
     }
 
+    var canUndoPositions: Bool { snapshot.lastLineupAction == "positions" && snapshot.positionUndo != nil }
+
+    private var lineupSetId: String {
+        snapshot.activeView.setID?.rawValue ?? SetID.set1.rawValue
+    }
+
+    private func setHasStartedPlay(_ setId: String) -> Bool {
+        if snapshot.rotatedSets?[setId] == true { return true }
+        if snapshot.history.contains(where: { $0.setId.rawValue == setId }) { return true }
+        let score = snapshot.scores[setId]
+        return (score?.home ?? 0) > 0 || (score?.away ?? 0) > 0
+    }
+
+    private func rememberStartingRotation(_ rotation: RotationState) {
+        let setId = lineupSetId
+        guard !setHasStartedPlay(setId) else { return }
+        var starts = snapshot.startingRotations ?? [:]
+        starts[setId] = rotation
+        snapshot.startingRotations = starts
+    }
+
+    private func applyLineup(players: [Player], rotation: RotationState, startedPlay: Bool = false) {
+        snapshot.players = players
+        snapshot.rotation = rotation
+        if startedPlay {
+            var rotated = snapshot.rotatedSets ?? [:]
+            rotated[lineupSetId] = true
+            snapshot.rotatedSets = rotated
+        } else {
+            rememberStartingRotation(rotation)
+        }
+    }
+
+    func startingRotationForActiveSet() -> RotationState {
+        let setId = lineupSetId
+        if let saved = snapshot.startingRotations?[setId] {
+            return RotationState.sanitized(saved, players: snapshot.players)
+        }
+        return rotation
+    }
+
     var onCourtPlayers: [Player] {
         RotationLogic.startingSix(rotation, players: snapshot.players)
     }
@@ -63,12 +104,20 @@ final class MatchStore {
 
     func setActiveView(_ view: SetView) {
         snapshot.activeView = view
+        if let setID = view.setID {
+            var starts = snapshot.startingRotations ?? [:]
+            if starts[setID.rawValue] == nil {
+                starts[setID.rawValue] = rotation
+                snapshot.startingRotations = starts
+            }
+        }
         persist()
     }
 
     func record(player: Player, stat: StatKey) {
         guard let setID = snapshot.activeView.setID else { return }
         snapshot = StatCalculator.record(snapshot, player: player, stat: stat, setID: setID)
+        snapshot.lastLineupAction = nil
         persist()
     }
 
@@ -99,12 +148,49 @@ final class MatchStore {
     }
 
     func undoLast() {
+        if snapshot.lastLineupAction == "positions", let undo = snapshot.positionUndo {
+            snapshot.rotation = undo.rotation
+            snapshot.players = snapshot.players.map { player in
+                var next = player
+                if let onCourt = undo.onCourt[player.id] {
+                    next.onCourt = onCourt
+                }
+                return next
+            }
+            snapshot.positionUndo = nil
+            snapshot.lastLineupAction = nil
+            persist()
+            return
+        }
         snapshot = StatCalculator.undo(snapshot)
         persist()
     }
 
     func resetCurrentView() {
         snapshot = StatCalculator.reset(snapshot, view: snapshot.activeView)
+        if snapshot.activeView == .match {
+            snapshot.rotatedSets = [:]
+        } else if let setID = snapshot.activeView.setID {
+            var rotated = snapshot.rotatedSets ?? [:]
+            rotated[setID.rawValue] = false
+            snapshot.rotatedSets = rotated
+        }
+        persist()
+    }
+
+    func resetPositions() {
+        var onCourt: [String: Bool] = [:]
+        for player in snapshot.players {
+            onCourt[player.id] = player.onCourt
+        }
+        snapshot.positionUndo = PositionUndoState(rotation: rotation, onCourt: onCourt)
+        snapshot.lastLineupAction = "positions"
+        let lined = RotationLogic.restoreStartingLineup(
+            start: startingRotationForActiveSet(),
+            players: snapshot.players
+        )
+        snapshot.players = lined.players
+        snapshot.rotation = lined.rotation
         persist()
     }
 
@@ -172,8 +258,7 @@ final class MatchStore {
             playerId: id,
             toCourt: toCourt
         )
-        snapshot.players = lined.players
-        snapshot.rotation = lined.rotation
+        applyLineup(players: lined.players, rotation: lined.rotation)
         persist()
     }
 
@@ -187,20 +272,19 @@ final class MatchStore {
             outId: outID,
             inId: inID
         )
-        snapshot.players = lined.players
-        snapshot.rotation = lined.rotation
+        applyLineup(players: lined.players, rotation: lined.rotation)
         persist()
     }
 
     func advanceRotation() {
         let lined = RotationLogic.rotateOnce(state: rotation, players: snapshot.players)
-        snapshot.players = lined.players
-        snapshot.rotation = lined.rotation
+        applyLineup(players: lined.players, rotation: lined.rotation, startedPlay: true)
         persist()
     }
 
     func cycleCourtPosition(playerID: String) {
-        snapshot.rotation = RotationLogic.cyclePlayerPosition(rotation, playerId: playerID)
+        let next = RotationLogic.cyclePlayerPosition(rotation, playerId: playerID)
+        applyLineup(players: snapshot.players, rotation: next)
         persist()
     }
 
@@ -216,20 +300,19 @@ final class MatchStore {
             }
             return next
         }
+        rememberStartingRotation(rotation)
         persist()
     }
 
     func bringLiberoIn() {
         let lined = RotationLogic.bringLiberoIn(state: rotation, players: snapshot.players)
-        snapshot.players = lined.players
-        snapshot.rotation = lined.rotation
+        applyLineup(players: lined.players, rotation: lined.rotation)
         persist()
     }
 
     func takeLiberoOut() {
         let lined = RotationLogic.takeLiberoOut(state: rotation, players: snapshot.players)
-        snapshot.players = lined.players
-        snapshot.rotation = lined.rotation
+        applyLineup(players: lined.players, rotation: lined.rotation)
         persist()
     }
 
@@ -272,8 +355,10 @@ final class MatchStore {
                     return next
                 }
                 snapshot.rotation = RotationLogic.designateLibero(rotation, liberoId: id)
+                rememberStartingRotation(rotation)
             } else if rotation.liberoId == id {
                 snapshot.rotation = RotationLogic.designateLibero(rotation, liberoId: nil)
+                rememberStartingRotation(rotation)
             }
         }
         persist()
@@ -384,6 +469,11 @@ final class MatchStore {
         }
         snapshot.rotation = RotationState.sanitized(snapshot.rotation, players: snapshot.players)
         snapshot.players = RotationLogic.syncStartingSix(rotation, players: snapshot.players)
+        var starts = snapshot.startingRotations ?? [:]
+        for setID in SetID.allCases where starts[setID.rawValue] == nil {
+            starts[setID.rawValue] = rotation
+        }
+        snapshot.startingRotations = starts.mapValues { RotationState.sanitized($0, players: snapshot.players) }
     }
 }
 

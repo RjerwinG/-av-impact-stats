@@ -47,8 +47,10 @@ import {
   designateLibero,
   positionOf,
   replaceInRotation,
+  restoreStartingLineup,
   rotateOnce,
   sanitizeRotation,
+  sanitizeStartingRotations,
   servingPlayerId,
   takeLiberoOut,
 } from "../src/rotation";
@@ -915,5 +917,17 @@ const restored = sanitizeRotation(
 );
 assert.deepEqual(restored.order, ["p2", "p3", "p4", "p5", "p6", "p1"]);
 assert.equal(restored.liberoId, "p8");
+
+const startWithLibero = bringLiberoIn(designateLibero(startRotation, "p8"), DEFAULT_PLAYERS, "p5");
+const rotatedStart = rotateOnce(startWithLibero.rotation, startWithLibero.players);
+const restoredStart = restoreStartingLineup(startWithLibero.rotation, rotatedStart.players);
+assert.deepEqual(restoredStart.rotation.order, ["p1", "p2", "p3", "p4", "p5", "p6"]);
+assert.equal(restoredStart.rotation.liberoActive, true);
+assert.equal(restoredStart.rotation.liberoId, "p8");
+assert.equal(restoredStart.players.find((player) => player.id === "p5")?.onCourt, true);
+assert.equal(restoredStart.players.find((player) => player.id === "p1")?.name, "Rae Garcia");
+const savedStarts = sanitizeStartingRotations(undefined, DEFAULT_PLAYERS, startRotation);
+assert.deepEqual(savedStarts.set1.order, startRotation.order);
+assert.deepEqual(savedStarts.set2.order, startRotation.order);
 
 console.log("logic checks passed");

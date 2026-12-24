@@ -315,3 +315,25 @@ export function rotateOnce(
 export function sortedOnCourtIds(state: RotationState, players: RotationPlayer[]): string[] {
   return startingSixPlayers(state, players).map((player) => player.id);
 }
+
+export function restoreStartingLineup<T extends RotationPlayer>(
+  start: RotationState,
+  players: T[]
+): { rotation: RotationState; players: T[] } {
+  const rotation = sanitizeRotation(start, players);
+  return { rotation, players: syncStartingSix(rotation, players) };
+}
+
+export function sanitizeStartingRotations(
+  raw: unknown,
+  players: RotationPlayer[],
+  fallback: RotationState
+): Record<"set1" | "set2" | "set3" | "set4" | "set5", RotationState> {
+  const rec = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const sets = ["set1", "set2", "set3", "set4", "set5"] as const;
+  const next = {} as Record<(typeof sets)[number], RotationState>;
+  for (const setId of sets) {
+    next[setId] = rec[setId] ? sanitizeRotation(rec[setId], players) : sanitizeRotation(fallback, players);
+  }
+  return next;
+}

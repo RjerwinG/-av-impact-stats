@@ -259,6 +259,14 @@ enum RotationLogic {
         startingSix(state, players: players).map(\.id)
     }
 
+    static func restoreStartingLineup(
+        start: RotationState,
+        players: [Player]
+    ) -> (rotation: RotationState, players: [Player]) {
+        let rotation = RotationState.sanitized(start, players: players)
+        return (rotation, syncStartingSix(rotation, players: players))
+    }
+
     private static func applyLiberoRules(_ state: RotationState) -> RotationState {
         var next = state
         guard next.liberoId != nil, let replaced = next.liberoReplacedId, let pos = next.position(of: replaced) else {
