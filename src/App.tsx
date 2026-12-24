@@ -32,6 +32,30 @@ import { ClubBadge, SettingsScreen } from "./SettingsScreen";
 import { BasketballSheet } from "./BasketballSheet";
 import { loadSport, saveSport, type Sport } from "./basketball";
 import { PlayerIdentity, rosterColorIndex } from "./jersey";
+import {
+  STANDARD_POSITION_CODES,
+  isStandardPositionCode,
+  normalizePositionCode,
+} from "./positionCode";
+import {
+  bringLiberoIn,
+  cyclePlayerPosition,
+  designateLibero,
+  liberoTargetId,
+  moveCourtStatus,
+  positionOf,
+  removePlayerFromRotation,
+  replaceInRotation,
+  restoreStartingLineup,
+  rotateOnce,
+  sanitizeRotation,
+  sanitizeStartingRotations,
+  servingPlayerId,
+  startingSixPlayers,
+  syncStartingSix,
+  takeLiberoOut,
+  type RotationState,
+} from "./rotation";
 import { opponentFromLabel, pdfFilename, saveStatPdf, type PdfTable } from "./savePdf";
 import { resolveActiveMic, type MicKind, type ResolvedMic } from "./micDevice";
 import {
@@ -90,6 +114,7 @@ interface Player {
   number: string;
   name: string;
   onCourt: boolean;
+  positionCode?: string;
 }
 
 interface StatLine {
@@ -509,6 +534,52 @@ function playerTag(p: Player): string {
   return p.number ? `#${p.number} ${p.name}` : p.name;
 }
 
+function PositionCodeField({
+  playerId,
+  value,
+  onChange,
+}: {
+  playerId: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const custom = value !== "" && !isStandardPositionCode(value);
+  return (
+    <label className="field av-pos-code-field">
+      <span>Position</span>
+      <select
+        aria-label={`Position code for ${playerId}`}
+        value={custom ? "CUSTOM" : value}
+        onChange={(event) => {
+          const next = event.target.value;
+          if (next === "CUSTOM") {
+            onChange(value && !isStandardPositionCode(value) ? value : "X");
+            return;
+          }
+          onChange(next);
+        }}
+      >
+        <option value="">—</option>
+        {STANDARD_POSITION_CODES.map((code) => (
+          <option key={code} value={code}>
+            {code}
+          </option>
+        ))}
+        <option value="CUSTOM">Custom</option>
+      </select>
+      {custom ? (
+        <input
+          aria-label={`Custom position code for ${playerId}`}
+          value={value}
+          maxLength={6}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      ) : null}
+      {value ? <span className="av-pos-code">{value}</span> : null}
+    </label>
+  );
+}
+
 function formatOnCourtName(name: string): string {
   const trimmed = name.trim();
   const parts = trimmed.split(/\s+/).filter(Boolean);
@@ -524,10 +595,12 @@ function migrateSavedPlayers(raw: unknown): Player[] {
     if (!item || typeof item !== "object") return item as Player;
     const player = item as Player;
     const isPlayerOne = player.id === "p1" || String(player.number ?? "") === "1";
-    if (isPlayerOne && player.name === LEGACY_DEFAULT_P1_NAME) {
-      return { ...player, name: DEFAULT_P1_NAME };
-    }
-    return player;
+    const positionCode = normalizePositionCode(player.positionCode);
+    const named =
+      isPlayerOne && player.name === LEGACY_DEFAULT_P1_NAME
+        ? { ...player, name: DEFAULT_P1_NAME }
+        : player;
+    return { ...named, positionCode };
   });
 }
 
@@ -1362,8 +1435,49 @@ export default function App() {
   const [activeView, setActiveView] = useState<SetView>(
     typeof SAVED?.activeView === "string" ? (SAVED.activeView as SetView) : "set1"
   );
-  const [players, setPlayers] = useState<Player[]>(
-    Array.isArray(SAVED?.players) ? migrateSavedPlayers(SAVED.players) : DEFAULT_PLAYERS
+  const [players, setPlayers] = useState<Player[]>(() => {
+    const loadedPlayers = Array.isArray(SAVED?.players) ? migrateSavedPlayers(SAVED.players) : DEFAULT_PLAYERS;
+    const loadedRotation = sanitizeRotation(SAVED?.rotation, loadedPlayers);
+    return syncStartingSix(loadedRotation, loadedPlayers);
+  });
+  const [rotation, setRotation] = useState<RotationState>(() => {
+    const loadedPlayers = Array.isArray(SAVED?.players) ? migrateSavedPlayers(SAVED.players) : DEFAULT_PLAYERS;
+    return sanitizeRotation(SAVED?.rotation, loadedPlayers);
+  });
+  const [startingRotations, setStartingRotations] = useState<Record<SetId, RotationState>>(() => {
+    const loadedPlayers = Array.isArray(SAVED?.players) ? migrateSavedPlayers(SAVED.players) : DEFAULT_PLAYERS;
+    const loadedRotation = sanitizeRotation(SAVED?.rotation, loadedPlayers);
+    return sanitizeStartingRotations(SAVED?.startingRotations, loadedPlayers, loadedRotation);
+  });
+  const [rotatedSets, setRotatedSets] = useState<Partial<Record<SetId, boolean>>>(() => {
+    const raw = SAVED?.rotatedSets;
+    if (!raw || typeof raw !== "object") return {};
+    const rec = raw as Record<string, unknown>;
+    const next: Partial<Record<SetId, boolean>> = {};
+    for (const setId of SET_IDS) next[setId] = rec[setId] === true;
+    return next;
+  });
+  const [positionUndo, setPositionUndo] = useState<{
+    rotation: RotationState;
+    onCourt: Record<string, boolean>;
+  } | null>(() => {
+    const raw = SAVED?.positionUndo;
+    if (!raw || typeof raw !== "object") return null;
+    const rec = raw as { rotation?: unknown; onCourt?: unknown };
+    if (!rec.onCourt || typeof rec.onCourt !== "object") return null;
+    const loadedPlayers = Array.isArray(SAVED?.players) ? migrateSavedPlayers(SAVED.players) : DEFAULT_PLAYERS;
+    return {
+      rotation: sanitizeRotation(rec.rotation, loadedPlayers),
+      onCourt: rec.onCourt as Record<string, boolean>,
+    };
+  });
+  const [lastLineupAction, setLastLineupAction] = useState<"positions" | null>(() =>
+    SAVED?.lastLineupAction === "positions" ? "positions" : null
+  );
+  const [lineupSetId, setLineupSetId] = useState<SetId>(() =>
+    typeof SAVED?.activeView === "string" && SAVED.activeView !== "match"
+      ? (SAVED.activeView as SetId)
+      : "set1"
   );
   const [stats, setStats] = useState<StatsBySet>(() => {
     const s = SAVED?.stats;
@@ -1422,12 +1536,44 @@ export default function App() {
     try {
       window.localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ matchLabel, activeView, players, stats, history, swearCount, scores })
+        JSON.stringify({
+          matchLabel,
+          activeView,
+          players,
+          stats,
+          history,
+          swearCount,
+          scores,
+          rotation,
+          startingRotations,
+          rotatedSets,
+          positionUndo,
+          lastLineupAction,
+        })
       );
     } catch {
       // storage unavailable; nothing to do
     }
-  }, [matchLabel, activeView, players, stats, history, swearCount, scores]);
+  }, [
+    matchLabel,
+    activeView,
+    players,
+    stats,
+    history,
+    swearCount,
+    scores,
+    rotation,
+    startingRotations,
+    rotatedSets,
+    positionUndo,
+    lastLineupAction,
+  ]);
+
+  useEffect(() => {
+    if (activeView === "match") return;
+    setLineupSetId(activeView);
+    setStartingRotations((prev) => (prev[activeView] ? prev : { ...prev, [activeView]: rotation }));
+  }, [activeView, rotation]);
 
   useEffect(() => {
     saveClub(typeof window === "undefined" ? null : window.localStorage, club);
@@ -1461,16 +1607,26 @@ export default function App() {
   const awayPct = 100 - homePct;
 
   const onCourtPlayers = useMemo<Player[]>(
-    () => players.filter((p: Player) => p.onCourt),
-    [players]
+    () => startingSixPlayers(rotation, players),
+    [players, rotation]
   );
 
   const benchPlayers = useMemo<Player[]>(
-    () => players.filter((p: Player) => !p.onCourt),
-    [players]
+    () =>
+      players.filter(
+        (p: Player) => !p.onCourt && !(rotation.liberoActive && p.id === rotation.liberoId)
+      ),
+    [players, rotation]
   );
 
   const courtIsFull = onCourtPlayers.length >= MAX_ON_COURT;
+  const servingId = servingPlayerId(rotation);
+  const servingPlayer = players.find((player: Player) => player.id === servingId) ?? null;
+  const designatedLibero = players.find((player: Player) => player.id === rotation.liberoId) ?? null;
+  const liberoReplaced = players.find((player: Player) => player.id === rotation.liberoReplacedId) ?? null;
+  const liberoOnCourt = Boolean(rotation.liberoActive);
+  const canBringLiberoIn = Boolean(designatedLibero && !liberoOnCourt && liberoTargetId(rotation));
+  const canTakeLiberoOut = Boolean(liberoOnCourt);
 
   const subbingOutPlayer = useMemo<Player | null>(
     () => players.find((p: Player) => p.id === subbingOutId) ?? null,
@@ -1522,6 +1678,7 @@ export default function App() {
   }));
 
   const recordInto = (targetSet: SetId, player: Player, stat: StatKey, swears = 0) => {
+    setLastLineupAction(null);
     setStats((prev: StatsBySet) => {
       const setMap = prev[targetSet];
       const existing = setMap[player.id] ?? EMPTY_LINE;
@@ -1948,6 +2105,17 @@ export default function App() {
   };
 
   const undoLast = () => {
+    if (lastLineupAction === "positions" && positionUndo) {
+      const restoredPlayers = players.map((player: Player) => ({
+        ...player,
+        onCourt: positionUndo.onCourt[player.id] ?? player.onCourt,
+      }));
+      setPlayers(restoredPlayers);
+      setRotation(sanitizeRotation(positionUndo.rotation, restoredPlayers));
+      setPositionUndo(null);
+      setLastLineupAction(null);
+      return;
+    }
     if (history.length === 0) return;
     const last = history[history.length - 1];
     setStats((prev: StatsBySet) => {
@@ -1978,6 +2146,7 @@ export default function App() {
     activeView?: SetView;
     players?: Player[];
     scores?: ScoresBySet;
+    rotation?: RotationState;
   }) => {
     try {
       window.localStorage.setItem(
@@ -1990,6 +2159,11 @@ export default function App() {
           history: next.history,
           swearCount: next.swearCount,
           scores: next.scores ?? scores,
+          rotation: next.rotation ?? rotation,
+          startingRotations,
+          rotatedSets,
+          positionUndo,
+          lastLineupAction,
         })
       );
     } catch {
@@ -2003,6 +2177,8 @@ export default function App() {
     setHistory(next.history);
     setSwearCount(next.swearCount);
     setScores(next.scores);
+    if (activeView === "match") setRotatedSets({});
+    else setRotatedSets((prev) => ({ ...prev, [activeView]: false }));
     persistGame(next);
   };
 
@@ -2011,29 +2187,109 @@ export default function App() {
     setScores((prev) => bumpSetScore(prev, activeView, side, delta));
   };
 
+  const setHasStartedPlay = (setId: SetId) => {
+    if (rotatedSets[setId]) return true;
+    if (history.some((entry: HistoryEntry) => entry.setId === setId)) return true;
+    const score = scores[setId];
+    return Boolean(score && (score.home > 0 || score.away > 0));
+  };
+
+  const rememberStartingRotation = (setId: SetId, nextRotation: RotationState) => {
+    if (setHasStartedPlay(setId)) return;
+    setStartingRotations((prev) => ({ ...prev, [setId]: nextRotation }));
+  };
+
+  const applyLineup = (
+    nextPlayers: Player[],
+    nextRotation: RotationState,
+    options?: { startedPlay?: boolean }
+  ) => {
+    const sanitized = sanitizeRotation(nextRotation, nextPlayers);
+    setPlayers(nextPlayers);
+    setRotation(sanitized);
+    if (options?.startedPlay) {
+      setRotatedSets((prev) => ({ ...prev, [lineupSetId]: true }));
+      return;
+    }
+    rememberStartingRotation(lineupSetId, sanitized);
+  };
+
   const performSwap = (outId: string, inId: string) => {
-    setPlayers((prev: Player[]) => {
-      const outIdx = prev.findIndex((p: Player) => p.id === outId);
-      const inIdx = prev.findIndex((p: Player) => p.id === inId);
-      if (outIdx === -1 || inIdx === -1) return prev;
-      const next = [...prev];
-      const outPlayer: Player = { ...next[outIdx], onCourt: false };
-      const inPlayer: Player = { ...next[inIdx], onCourt: true };
-      next[outIdx] = inPlayer;
-      next[inIdx] = outPlayer;
-      return next;
-    });
+    const outIdx = players.findIndex((p: Player) => p.id === outId);
+    const inIdx = players.findIndex((p: Player) => p.id === inId);
+    if (outIdx === -1 || inIdx === -1) return;
+    const next = [...players];
+    const outPlayer: Player = { ...next[outIdx], onCourt: false };
+    const inPlayer: Player = { ...next[inIdx], onCourt: true };
+    next[outIdx] = inPlayer;
+    next[inIdx] = outPlayer;
+    const lined = replaceInRotation(rotation, next, outId, inId);
+    applyLineup(lined.players as Player[], lined.rotation);
     setSubbingOutId(null);
     setSubbingInId(null);
   };
 
   const movePlayerLineupStatus = (id: string, toCourt: boolean) => {
     if (toCourt && courtIsFull) return;
-    setPlayers((prev: Player[]) =>
-      prev.map((p: Player) => (p.id === id ? { ...p, onCourt: toCourt } : p))
-    );
+    const lined = moveCourtStatus(rotation, players, id, toCourt);
+    applyLineup(lined.players as Player[], lined.rotation);
     if (subbingOutId === id) setSubbingOutId(null);
     if (subbingInId === id) setSubbingInId(null);
+  };
+
+  const advanceRotation = () => {
+    const lined = rotateOnce(rotation, players);
+    applyLineup(lined.players as Player[], lined.rotation, { startedPlay: true });
+  };
+
+  const changePlayerPosition = (playerId: string) => {
+    const nextRotation = cyclePlayerPosition(rotation, playerId);
+    applyLineup(players, nextRotation);
+  };
+
+  const resetPositions = () => {
+    const start = startingRotations[lineupSetId] ?? rotation;
+    const confirmed = window.confirm(
+      "Reset player positions to the starting rotation for this set? Stats, scores, names, and position codes will stay."
+    );
+    if (!confirmed) return;
+    const onCourt: Record<string, boolean> = {};
+    for (const player of players) onCourt[player.id] = player.onCourt;
+    setPositionUndo({ rotation, onCourt });
+    setLastLineupAction("positions");
+    const lined = restoreStartingLineup(start, players);
+    setPlayers(lined.players as Player[]);
+    setRotation(lined.rotation);
+  };
+
+  const chooseLibero = (liberoId: string) => {
+    const previousLiberoId = rotation.liberoId;
+    const nextRotation = designateLibero(rotation, liberoId || null);
+    setRotation(nextRotation);
+    rememberStartingRotation(lineupSetId, nextRotation);
+    setPlayers((prev: Player[]) =>
+      prev.map((player: Player) => {
+        if (liberoId && player.id === liberoId) return { ...player, positionCode: "L" };
+        if (
+          player.id === previousLiberoId &&
+          player.id !== liberoId &&
+          normalizePositionCode(player.positionCode) === "L"
+        ) {
+          return { ...player, positionCode: "" };
+        }
+        return player;
+      })
+    );
+  };
+
+  const sendLiberoIn = () => {
+    const lined = bringLiberoIn(rotation, players);
+    applyLineup(lined.players as Player[], lined.rotation);
+  };
+
+  const sendLiberoOut = () => {
+    const lined = takeLiberoOut(rotation, players);
+    applyLineup(lined.players as Player[], lined.rotation);
   };
 
   const handleOnCourtSubClick = (courtPlayerId: string) => {
@@ -2073,28 +2329,51 @@ export default function App() {
     if (!trimmedName && !trimmedNum) return;
     const placeOnCourt = toCourt && !courtIsFull;
     const id = `p${Date.now()}`;
-    setPlayers((prev: Player[]) => [
-      ...prev,
+    const nextPlayers = [
+      ...players,
       {
         id,
-        number: trimmedNum || String(prev.length + 1),
-        name: trimmedName || `Player ${trimmedNum || prev.length + 1}`,
+        number: trimmedNum || String(players.length + 1),
+        name: trimmedName || `Player ${trimmedNum || players.length + 1}`,
         onCourt: placeOnCourt,
+        positionCode: "",
       },
-    ]);
+    ];
+    applyLineup(nextPlayers, rotation);
     setNewNumber("");
     setNewName("");
   };
 
-  const updatePlayer = (id: string, field: "number" | "name", value: string) => {
+  const updatePlayer = (id: string, field: "number" | "name" | "positionCode", value: string) => {
+    const nextValue = field === "positionCode" ? normalizePositionCode(value) : value;
     setPlayers((prev: Player[]) =>
-      prev.map((p: Player) => (p.id === id ? { ...p, [field]: value } : p))
+      prev.map((p: Player) => (p.id === id ? { ...p, [field]: nextValue } : p))
     );
+    if (field !== "positionCode") return;
+    if (nextValue === "L") {
+      setPlayers((prev: Player[]) =>
+        prev.map((player: Player) =>
+          player.id !== id && normalizePositionCode(player.positionCode) === "L"
+            ? { ...player, positionCode: "" }
+            : player
+        )
+      );
+      const nextRotation = designateLibero(rotation, id);
+      setRotation(nextRotation);
+      rememberStartingRotation(lineupSetId, nextRotation);
+      return;
+    }
+    if (rotation.liberoId === id) {
+      const nextRotation = designateLibero(rotation, null);
+      setRotation(nextRotation);
+      rememberStartingRotation(lineupSetId, nextRotation);
+    }
   };
 
   const removePlayer = (id: string) => {
     if (players.length <= 1) return;
-    setPlayers((prev: Player[]) => prev.filter((p: Player) => p.id !== id));
+    const nextPlayers = players.filter((p: Player) => p.id !== id);
+    applyLineup(nextPlayers, removePlayerFromRotation(rotation, players, id));
     if (subbingOutId === id) setSubbingOutId(null);
     if (subbingInId === id) setSubbingInId(null);
   };
@@ -2169,7 +2448,7 @@ export default function App() {
     try {
       window.localStorage.setItem(
         IMPORT_BACKUP_KEY,
-        JSON.stringify({ matchLabel, activeView, players, stats, history, swearCount, scores })
+        JSON.stringify({ matchLabel, activeView, players, stats, history, swearCount, scores, rotation })
       );
       setHasImportBackup(true);
     } catch {
@@ -2234,7 +2513,12 @@ export default function App() {
       const saved = JSON.parse(raw) as Record<string, unknown>;
       if (typeof saved.matchLabel === "string") setMatchLabel(saved.matchLabel);
       if (typeof saved.activeView === "string") setActiveView(saved.activeView as SetView);
-      if (Array.isArray(saved.players)) setPlayers(migrateSavedPlayers(saved.players));
+      if (Array.isArray(saved.players)) {
+        const restored = migrateSavedPlayers(saved.players);
+        const restoredRotation = sanitizeRotation(saved.rotation, restored);
+        setPlayers(syncStartingSix(restoredRotation, restored));
+        setRotation(restoredRotation);
+      }
       let restoredStats = stats;
       if (saved.stats && typeof saved.stats === "object") {
         restoredStats = createEmptyStats();
@@ -2254,17 +2538,25 @@ export default function App() {
       const restoredLabel = typeof saved.matchLabel === "string" ? saved.matchLabel : matchLabel;
       const restoredView = typeof saved.activeView === "string" ? (saved.activeView as SetView) : activeView;
       const restoredPlayers = Array.isArray(saved.players) ? migrateSavedPlayers(saved.players) : players;
+      const restoredRotation = sanitizeRotation(saved.rotation ?? rotation, restoredPlayers);
+      const syncedPlayers = syncStartingSix(restoredRotation, restoredPlayers);
+      setPlayers(syncedPlayers);
       setHistory(restoredHistory);
       setSwearCount(restoredTally);
       setScores(restoredScores);
+      setRotation(restoredRotation);
+      if (saved.startingRotations) {
+        setStartingRotations(sanitizeStartingRotations(saved.startingRotations, syncedPlayers, restoredRotation));
+      }
       persistGame({
         stats: restoredStats,
         history: restoredHistory,
         swearCount: restoredTally,
         matchLabel: restoredLabel,
         activeView: restoredView,
-        players: restoredPlayers,
+        players: syncedPlayers,
         scores: restoredScores,
+        rotation: restoredRotation,
       });
       window.localStorage.removeItem(IMPORT_BACKUP_KEY);
       setHasImportBackup(false);
@@ -2471,7 +2763,7 @@ export default function App() {
     try {
       window.localStorage.setItem(
         IMPORT_BACKUP_KEY,
-        JSON.stringify({ matchLabel, activeView, players, stats, history, swearCount, scores })
+        JSON.stringify({ matchLabel, activeView, players, stats, history, swearCount, scores, rotation })
       );
       setHasImportBackup(true);
     } catch {
@@ -2635,7 +2927,7 @@ export default function App() {
 
   const rosterRowStyle: CSSProperties = {
     display: "grid",
-    gridTemplateColumns: "82px 1fr auto auto",
+    gridTemplateColumns: "82px minmax(0, 1fr) 108px auto auto",
     gap: 8,
     alignItems: "end",
     marginBottom: 8,
@@ -3348,12 +3640,14 @@ export default function App() {
           </div>
           <Button
             label={
-              lastEntry
-                ? `Undo (${lastEntry.playerLabel} ${STAT_LABELS[lastEntry.stat]})`
-                : "Undo"
+              lastLineupAction === "positions"
+                ? "Undo"
+                : lastEntry
+                  ? `Undo (${lastEntry.playerLabel} ${STAT_LABELS[lastEntry.stat]})`
+                  : "Undo"
             }
             variant="primary"
-            disabled={!lastEntry}
+            disabled={!lastEntry && lastLineupAction !== "positions"}
             onClick={undoLast}
           />
         </div>
@@ -3414,6 +3708,171 @@ export default function App() {
           </div>
         ) : null}
 
+        <div className="av-rotation-bar av-no-print">
+          <button
+            type="button"
+            className="av-rotate-btn"
+            onClick={advanceRotation}
+            aria-label="Advance rotation"
+          >
+            Rotate
+          </button>
+          <button
+            type="button"
+            className="av-reset-pos-btn"
+            onClick={resetPositions}
+            aria-label="Reset Positions"
+          >
+            Reset Positions
+          </button>
+          <span className="av-rotation-serve">
+            {servingPlayer
+              ? `Serve: ${formatOnCourtName(servingPlayer.name)} · Pos 1`
+              : "Set rotation positions 1–6"}
+          </span>
+          <label className="av-libero-pick">
+            Libero
+            <select
+              aria-label="Designated libero"
+              value={rotation.liberoId ?? ""}
+              onChange={(event) => chooseLibero(event.target.value)}
+            >
+              <option value="">None</option>
+              {players.map((player: Player) => {
+                const code = normalizePositionCode(player.positionCode);
+                return (
+                  <option key={player.id} value={player.id}>
+                    {player.number ? `#${player.number} ` : ""}
+                    {player.name}
+                    {code ? ` · ${code}` : ""}
+                  </option>
+                );
+              })}
+            </select>
+          </label>
+          {designatedLibero ? (
+            <span className="av-libero-status">
+              {liberoOnCourt
+                ? `L ${formatOnCourtName(designatedLibero.name)}${
+                    liberoReplaced ? ` for ${formatOnCourtName(liberoReplaced.name)}` : ""
+                  }`
+                : `L ${formatOnCourtName(designatedLibero.name)} on bench${
+                    liberoReplaced ? ` · covers ${formatOnCourtName(liberoReplaced.name)}` : ""
+                  }`}
+            </span>
+          ) : (
+            <span className="av-libero-status">No libero designated</span>
+          )}
+          {canBringLiberoIn ? (
+            <button type="button" className="av-libero-btn" onClick={sendLiberoIn}>
+              Libero In
+            </button>
+          ) : null}
+          {canTakeLiberoOut ? (
+            <button type="button" className="av-libero-btn" onClick={sendLiberoOut}>
+              Libero Out
+            </button>
+          ) : null}
+        </div>
+
+        {designatedLibero ? (
+          <div className="av-libero-slot av-no-print">
+            <div className="av-libero-slot-label">Libero</div>
+            {(() => {
+              const player = designatedLibero;
+              const line = getPlayerLineForView(player.id, activeView);
+              const ta = totalAttempts(line);
+              const pct = formatHitPct(line.kills, line.errors, ta);
+              const pctTone = hitPctTone(line.kills, line.errors, ta);
+              const pctColor =
+                pctTone === "success"
+                  ? theme.text.success
+                  : pctTone === "danger"
+                    ? theme.text.danger
+                    : theme.text.primary;
+              return (
+                <div
+                  className="av-board-row av-libero-row"
+                  style={{
+                    ...boardRowStyle,
+                    background: `${colorFor(player.id)}1F`,
+                    borderLeft: `6px solid ${colorFor(player.id)}`,
+                    borderRadius: theme.radius.md,
+                    marginBottom: 4,
+                  }}
+                >
+                  <div className="av-lineup-id">
+                    <div className="av-lineup-name">
+                    <div
+                      className="av-player-label"
+                      style={{
+                        fontWeight: theme.weight.semibold,
+                        color: theme.text.primary,
+                        fontSize: theme.font.body2.fontSize,
+                      }}
+                    >
+                      <span className="av-libero-badge" title="Libero">
+                        L
+                      </span>
+                      <PlayerIdentity
+                        number={player.number}
+                        name={formatOnCourtName(player.name)}
+                        colorIndex={rosterColorIndex(players, player.id)}
+                      />
+                    </div>
+                    {normalizePositionCode(player.positionCode) ? (
+                      <div className="av-pos-code">{normalizePositionCode(player.positionCode)}</div>
+                    ) : null}
+                    </div>
+                    <div className="av-lineup-actions">
+                      <span className="av-libero-for">
+                        {liberoOnCourt && liberoReplaced
+                          ? `for ${formatOnCourtName(liberoReplaced.name)}`
+                          : liberoReplaced
+                            ? `covers ${formatOnCourtName(liberoReplaced.name)}`
+                            : liberoOnCourt
+                              ? "in play"
+                              : "on bench"}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="av-category-cell">{renderCategoryButton(player, "attack", line)}</div>
+                  <div className="av-category-cell" style={{ borderLeft: `1px solid ${theme.border.subtle}`, paddingLeft: 8 }}>
+                    {renderCategoryButton(player, "defense", line)}
+                  </div>
+                  <div className="av-category-cell" style={{ borderLeft: `1px solid ${theme.border.subtle}`, paddingLeft: 8 }}>
+                    {renderCategoryButton(player, "receive", line)}
+                  </div>
+                  <div className="av-category-cell" style={{ borderLeft: `1px solid ${theme.border.subtle}`, paddingLeft: 8 }}>
+                    {renderCategoryButton(player, "serve", line)}
+                  </div>
+                  <div style={{ textAlign: "right" }}>
+                    <div
+                      style={{
+                        fontFamily: theme.font.mono,
+                        fontWeight: theme.weight.semibold,
+                        color: pctColor,
+                        fontSize: theme.font.body2.fontSize,
+                      }}
+                    >
+                      {pct}
+                    </div>
+                    <div
+                      style={{
+                        fontFamily: theme.font.mono,
+                        color: theme.text.tertiary,
+                        fontSize: theme.font.caption.fontSize,
+                      }}
+                    >
+                      {ta} TA
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        ) : null}
+
         <div className="av-print-scroll av-board-scroll av-no-print" style={{ overflowX: "auto", marginTop: 6 }}>
           <div className="av-board av-volley-board" style={{ minWidth: 760 }}>
             <div
@@ -3448,6 +3907,8 @@ export default function App() {
                     : theme.text.primary;
               const isSelectedOut = subbingOutId === player.id;
               const awaitingReplace = Boolean(subbingInPlayer);
+              const courtPosition = positionOf(rotation, player.id);
+              const coveredByLibero = rotation.liberoActive && rotation.liberoReplacedId === player.id;
 
               return (
                 <div
@@ -3463,7 +3924,8 @@ export default function App() {
                     marginBottom: 4,
                   }}
                 >
-                  <div>
+                  <div className="av-lineup-id">
+                    <div className="av-lineup-name">
                     <div
                       className="av-player-label"
                       style={{
@@ -3472,13 +3934,33 @@ export default function App() {
                         fontSize: theme.font.body2.fontSize,
                       }}
                     >
+                      {courtPosition ? (
+                        <button
+                          type="button"
+                          className={`av-rot-pos${courtPosition === 1 ? " av-rot-pos-serve" : ""}`}
+                          onClick={() => changePlayerPosition(player.id)}
+                          aria-label={`${formatOnCourtName(player.name)} position ${courtPosition}${
+                            courtPosition === 1 ? ", serving" : ""
+                          }. Tap to change starting rotation.`}
+                          title={courtPosition === 1 ? "Position 1, serving" : `Position ${courtPosition}`}
+                        >
+                          {courtPosition}
+                        </button>
+                      ) : null}
                       <PlayerIdentity
                         number={player.number}
                         name={formatOnCourtName(player.name)}
                         colorIndex={rosterColorIndex(players, player.id)}
                       />
                     </div>
-                    <div style={{ marginTop: 4 }}>
+                    {normalizePositionCode(player.positionCode) ? (
+                      <div className="av-pos-code">{normalizePositionCode(player.positionCode)}</div>
+                    ) : null}
+                    </div>
+                    <div className="av-lineup-actions">
+                      {coveredByLibero ? (
+                        <span className="av-libero-for">libero covering</span>
+                      ) : null}
                       <button
                         type="button"
                         className={awaitingReplace ? undefined : "av-sub-out-btn"}
@@ -3583,7 +4065,18 @@ export default function App() {
                       name={benchPlayer.name}
                       colorIndex={rosterColorIndex(players, benchPlayer.id)}
                     />
+                    {rotation.liberoId === benchPlayer.id ? (
+                      <span className="av-libero-badge" title="Libero">
+                        L
+                      </span>
+                    ) : null}
                   </div>
+                  {normalizePositionCode(benchPlayer.positionCode) ? (
+                    <div className="av-pos-code">{normalizePositionCode(benchPlayer.positionCode)}</div>
+                  ) : null}
+                  {rotation.liberoId === benchPlayer.id && liberoReplaced ? (
+                    <div className="av-libero-for">covers {formatOnCourtName(liberoReplaced.name)}</div>
+                  ) : null}
                   <Button
                     label={
                       awaitingSwapIn
@@ -3818,18 +4311,28 @@ export default function App() {
 
         <Text>On Court ({onCourtPlayers.length} / {MAX_ON_COURT})</Text>
         {onCourtPlayers.map((p: Player) => (
-          <div key={p.id} style={rosterRowStyle}>
+          <div key={p.id} className="av-roster-row" style={rosterRowStyle}>
             <Input
               label="Jersey #"
               value={p.number}
               onChange={(val: string) => updatePlayer(p.id, "number", val)}
               placeholder="#"
             />
-            <Input
-              label="Player name"
-              value={p.name}
-              onChange={(val: string) => updatePlayer(p.id, "name", val)}
-              placeholder="Name or position"
+            <div className="av-roster-name">
+              <Input
+                label="Player name"
+                value={p.name}
+                onChange={(val: string) => updatePlayer(p.id, "name", val)}
+                placeholder="Name or position"
+              />
+              {normalizePositionCode(p.positionCode) ? (
+                <div className="av-pos-code">{normalizePositionCode(p.positionCode)}</div>
+              ) : null}
+            </div>
+            <PositionCodeField
+              playerId={p.id}
+              value={normalizePositionCode(p.positionCode)}
+              onChange={(val: string) => updatePlayer(p.id, "positionCode", val)}
             />
             <Button
               label="To Bench"
@@ -3849,18 +4352,28 @@ export default function App() {
           <Text>Bench ({benchPlayers.length})</Text>
         </div>
         {benchPlayers.map((p: Player) => (
-          <div key={p.id} style={rosterRowStyle}>
+          <div key={p.id} className="av-roster-row" style={rosterRowStyle}>
             <Input
               label="Jersey #"
               value={p.number}
               onChange={(val: string) => updatePlayer(p.id, "number", val)}
               placeholder="#"
             />
-            <Input
-              label="Player name"
-              value={p.name}
-              onChange={(val: string) => updatePlayer(p.id, "name", val)}
-              placeholder="Name or position"
+            <div className="av-roster-name">
+              <Input
+                label="Player name"
+                value={p.name}
+                onChange={(val: string) => updatePlayer(p.id, "name", val)}
+                placeholder="Name or position"
+              />
+              {normalizePositionCode(p.positionCode) ? (
+                <div className="av-pos-code">{normalizePositionCode(p.positionCode)}</div>
+              ) : null}
+            </div>
+            <PositionCodeField
+              playerId={p.id}
+              value={normalizePositionCode(p.positionCode)}
+              onChange={(val: string) => updatePlayer(p.id, "positionCode", val)}
             />
             <Button
               label={courtIsFull ? "Court Full" : "To Court"}
@@ -4185,11 +4698,21 @@ export default function App() {
             <ul className="sub-list">
               {benchPlayers.map((benchPlayer: Player) => (
                 <li key={benchPlayer.id}>
-                  <PlayerIdentity
-                    number={benchPlayer.number}
-                    name={benchPlayer.name}
-                    colorIndex={rosterColorIndex(players, benchPlayer.id)}
-                  />
+                  <span className="av-sub-libero-id">
+                    <PlayerIdentity
+                      number={benchPlayer.number}
+                      name={benchPlayer.name}
+                      colorIndex={rosterColorIndex(players, benchPlayer.id)}
+                    />
+                    {normalizePositionCode(benchPlayer.positionCode) ? (
+                      <span className="av-pos-code">{normalizePositionCode(benchPlayer.positionCode)}</span>
+                    ) : null}
+                    {rotation.liberoId === benchPlayer.id ? (
+                      <span className="av-libero-badge" title="Libero">
+                        L
+                      </span>
+                    ) : null}
+                  </span>
                   <button
                     type="button"
                     className="btn btn-primary"

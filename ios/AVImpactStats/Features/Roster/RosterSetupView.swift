@@ -17,6 +17,17 @@ struct RosterSetupView: View {
                         .accessibilityIdentifier("matchLabelField")
                 }
 
+                Section("Libero") {
+                    Picker("Designated libero", selection: liberoBinding) {
+                        Text("None").tag("")
+                        ForEach(store.snapshot.players) { player in
+                            Text(player.shownPositionCode.isEmpty ? player.tag : "\(player.tag) · \(player.shownPositionCode)")
+                                .tag(player.id)
+                        }
+                    }
+                    .accessibilityIdentifier("rosterLiberoPicker")
+                }
+
                 Section("On Court (\(store.onCourtPlayers.count) / \(RosterDefaults.maxOnCourt))") {
                     ForEach(store.onCourtPlayers) { player in
                         rosterRow(player, court: true)
@@ -57,8 +68,34 @@ struct RosterSetupView: View {
                 TextField("#", text: numberBinding(player.id))
                     .frame(width: 56)
                     .textFieldStyle(.roundedBorder)
-                TextField("Name", text: nameBinding(player.id))
-                    .textFieldStyle(.roundedBorder)
+                VStack(alignment: .leading, spacing: 2) {
+                    TextField("Name", text: nameBinding(player.id))
+                        .textFieldStyle(.roundedBorder)
+                    if !player.shownPositionCode.isEmpty {
+                        Text(player.shownPositionCode)
+                            .font(.caption2.weight(.heavy))
+                            .foregroundStyle(ImpactTheme.secondaryText)
+                            .accessibilityIdentifier("rosterPositionCode-\(player.id)")
+                    }
+                }
+            }
+            HStack {
+                Picker("Position", selection: positionBinding(player.id)) {
+                    Text("—").tag("")
+                    ForEach(PositionCodes.standard, id: \.self) { code in
+                        Text(code).tag(code)
+                    }
+                    Text("Custom").tag("CUSTOM")
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("positionCode-\(player.id)")
+                if positionBinding(player.id).wrappedValue == "CUSTOM" {
+                    TextField("Code", text: customPositionBinding(player.id))
+                        .textInputAutocapitalization(.characters)
+                        .frame(width: 72)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("customPositionCode-\(player.id)")
+                }
             }
             HStack {
                 Button(court ? "To Bench" : (store.courtIsFull ? "Court Full" : "To Court")) {
@@ -74,6 +111,13 @@ struct RosterSetupView: View {
             .font(.caption.weight(.semibold))
         }
         .padding(.vertical, 4)
+    }
+
+    private var liberoBinding: Binding<String> {
+        Binding(
+            get: { store.rotation.liberoId ?? "" },
+            set: { store.designateLibero($0.isEmpty ? nil : $0) }
+        )
     }
 
     private var clubBinding: Binding<String> {
@@ -99,6 +143,33 @@ struct RosterSetupView: View {
         Binding(
             get: { store.snapshot.players.first { $0.id == id }?.name ?? "" },
             set: { store.updatePlayer(id: id, name: $0) }
+        )
+    }
+
+    private func positionBinding(_ id: String) -> Binding<String> {
+        Binding(
+            get: {
+                let code = store.snapshot.players.first { $0.id == id }?.shownPositionCode ?? ""
+                if code.isEmpty { return "" }
+                return PositionCodes.standard.contains(code) ? code : "CUSTOM"
+            },
+            set: { value in
+                if value == "CUSTOM" {
+                    let current = store.snapshot.players.first { $0.id == id }?.shownPositionCode ?? ""
+                    if PositionCodes.standard.contains(current) || current.isEmpty {
+                        store.updatePlayer(id: id, positionCode: "X")
+                    }
+                    return
+                }
+                store.updatePlayer(id: id, positionCode: value)
+            }
+        )
+    }
+
+    private func customPositionBinding(_ id: String) -> Binding<String> {
+        Binding(
+            get: { store.snapshot.players.first { $0.id == id }?.shownPositionCode ?? "" },
+            set: { store.updatePlayer(id: id, positionCode: $0) }
         )
     }
 }

@@ -40,6 +40,20 @@ import {
   migrateSavedPlayers,
 } from "../src/App";
 import { NEON_JERSEY_BLUE, NEON_JERSEY_COLORS, NEON_JERSEY_GREEN, neonJerseyColor, rosterColorIndex } from "../src/jersey";
+import { normalizePositionCode } from "../src/positionCode";
+import {
+  bringLiberoIn,
+  cyclePlayerPosition,
+  designateLibero,
+  positionOf,
+  replaceInRotation,
+  restoreStartingLineup,
+  rotateOnce,
+  sanitizeRotation,
+  sanitizeStartingRotations,
+  servingPlayerId,
+  takeLiberoOut,
+} from "../src/rotation";
 
 assert.equal(STORAGE_KEY, "av-impact-stats-v1");
 assert.deepEqual([...NEON_JERSEY_COLORS], [NEON_JERSEY_GREEN, NEON_JERSEY_BLUE]);
@@ -104,6 +118,13 @@ assert.equal(
   migrateSavedPlayers([{ id: "p1", number: "1", name: "Rae Garcia", onCourt: true }])[0].name,
   "Rae Garcia"
 );
+assert.equal(
+  migrateSavedPlayers([{ id: "p1", number: "1", name: "Rae Garcia", onCourt: true }])[0].positionCode,
+  ""
+);
+assert.equal(normalizePositionCode(" oh "), "OH");
+assert.equal(normalizePositionCode("libero!"), "LIBERO");
+assert.equal(normalizePositionCode(undefined), "");
 assert.equal(DEFAULT_PLAYERS[1].name, "Sa\u2019mya Ritchie");
 assert.equal(DEFAULT_PLAYERS[2].name, "Khloe Holeman");
 assert.equal(DEFAULT_PLAYERS[3].name, "Bailey Lewis");
@@ -828,5 +849,85 @@ assert.deepEqual(heard("4 receive to"), ["p4:sr2"]);
 assert.deepEqual(heard("Bailey receive too"), ["p4:sr2"]);
 assert.deepEqual(heard("Khloe kill"), ["p3:kills"]);
 assert.deepEqual(heard("Bailey assist"), ["p4:assists"]);
+
+const startRotation = sanitizeRotation(null, DEFAULT_PLAYERS);
+assert.deepEqual(startRotation.order, ["p1", "p2", "p3", "p4", "p5", "p6"]);
+assert.equal(servingPlayerId(startRotation), "p1");
+assert.equal(positionOf(startRotation, "p1"), 1);
+assert.equal(positionOf(startRotation, "p2"), 2);
+assert.equal(positionOf(startRotation, "p6"), 6);
+
+const rotated = rotateOnce(startRotation, DEFAULT_PLAYERS);
+assert.deepEqual(rotated.rotation.order, ["p2", "p3", "p4", "p5", "p6", "p1"]);
+assert.equal(positionOf(rotated.rotation, "p2"), 1);
+assert.equal(positionOf(rotated.rotation, "p1"), 6);
+
+const resetPositions = cyclePlayerPosition(startRotation, "p1");
+assert.equal(positionOf(resetPositions, "p1"), 2);
+assert.equal(positionOf(resetPositions, "p2"), 1);
+
+let liberoState = designateLibero(startRotation, "p8");
+assert.equal(liberoState.liberoId, "p8");
+const liberoIn = bringLiberoIn(liberoState, DEFAULT_PLAYERS, "p5");
+assert.equal(liberoIn.rotation.order.includes("p8"), false);
+assert.deepEqual(liberoIn.rotation.order, ["p1", "p2", "p3", "p4", "p5", "p6"]);
+assert.equal(liberoIn.rotation.liberoReplacedId, "p5");
+assert.equal(liberoIn.rotation.liberoActive, true);
+assert.equal(liberoIn.players.find((player) => player.id === "p8")?.onCourt, false);
+assert.equal(liberoIn.players.find((player) => player.id === "p5")?.onCourt, true);
+assert.equal(positionOf(liberoIn.rotation, "p5"), 5);
+
+const afterLiberoRotate = rotateOnce(liberoIn.rotation, liberoIn.players);
+assert.equal(afterLiberoRotate.rotation.order.includes("p8"), false);
+assert.equal(afterLiberoRotate.players.find((player) => player.id === "p5")?.onCourt, true);
+assert.equal(positionOf(afterLiberoRotate.rotation, "p5"), 4);
+assert.equal(afterLiberoRotate.rotation.liberoReplacedId, "p5");
+assert.equal(afterLiberoRotate.rotation.liberoActive, false);
+
+let backRowAgain = afterLiberoRotate;
+for (let i = 0; i < 4; i += 1) {
+  backRowAgain = rotateOnce(backRowAgain.rotation, backRowAgain.players);
+}
+assert.equal(backRowAgain.rotation.order.includes("p5"), true);
+assert.equal(backRowAgain.rotation.order.includes("p8"), false);
+assert.equal(backRowAgain.rotation.liberoActive, true);
+assert.equal(positionOf(backRowAgain.rotation, "p5") === 5 || positionOf(backRowAgain.rotation, "p5") === 6, true);
+
+const liberoOut = takeLiberoOut(liberoIn.rotation, liberoIn.players);
+assert.equal(liberoOut.rotation.liberoActive, false);
+assert.equal(liberoOut.players.find((player) => player.id === "p5")?.onCourt, true);
+assert.deepEqual(liberoOut.rotation.order, ["p1", "p2", "p3", "p4", "p5", "p6"]);
+
+const migratedLibero = sanitizeRotation(
+  { order: ["p1", "p2", "p3", "p4", "p8", "p6"], liberoId: "p8", liberoReplacedId: "p5" },
+  DEFAULT_PLAYERS.map((player) =>
+    player.id === "p8" ? { ...player, onCourt: true } : player.id === "p5" ? { ...player, onCourt: false } : player
+  )
+);
+assert.deepEqual(migratedLibero.order, ["p1", "p2", "p3", "p4", "p5", "p6"]);
+assert.equal(migratedLibero.liberoActive, true);
+
+const swapped = replaceInRotation(startRotation, DEFAULT_PLAYERS, "p1", "p8");
+assert.equal(swapped.rotation.order[0], "p8");
+assert.equal(swapped.players.find((player) => player.id === "p1")?.onCourt, false);
+
+const restored = sanitizeRotation(
+  { order: ["p2", "p3", "p4", "p5", "p6", "p1"], liberoId: "p8", liberoReplacedId: "p5" },
+  DEFAULT_PLAYERS
+);
+assert.deepEqual(restored.order, ["p2", "p3", "p4", "p5", "p6", "p1"]);
+assert.equal(restored.liberoId, "p8");
+
+const startWithLibero = bringLiberoIn(designateLibero(startRotation, "p8"), DEFAULT_PLAYERS, "p5");
+const rotatedStart = rotateOnce(startWithLibero.rotation, startWithLibero.players);
+const restoredStart = restoreStartingLineup(startWithLibero.rotation, rotatedStart.players);
+assert.deepEqual(restoredStart.rotation.order, ["p1", "p2", "p3", "p4", "p5", "p6"]);
+assert.equal(restoredStart.rotation.liberoActive, true);
+assert.equal(restoredStart.rotation.liberoId, "p8");
+assert.equal(restoredStart.players.find((player) => player.id === "p5")?.onCourt, true);
+assert.equal(restoredStart.players.find((player) => player.id === "p1")?.name, "Rae Garcia");
+const savedStarts = sanitizeStartingRotations(undefined, DEFAULT_PLAYERS, startRotation);
+assert.deepEqual(savedStarts.set1.order, startRotation.order);
+assert.deepEqual(savedStarts.set2.order, startRotation.order);
 
 console.log("logic checks passed");

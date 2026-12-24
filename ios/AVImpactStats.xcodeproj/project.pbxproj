@@ -13,6 +13,7 @@
 		2929BA9DA433169F1603E613 /* ShorthandParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = E15A8DDBF9CB31A94C28EA8C /* ShorthandParser.swift */; };
 		36BBF3F026620AE233D41F5B /* MatchPersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EA18397385768F1EA73F2A2 /* MatchPersistence.swift */; };
 		3AF0DB25E2CF1AA156AB77A4 /* ImpactTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE48A47EE2D75DDA3DADC261 /* ImpactTheme.swift */; };
+		4F193BA9419C4EF5A3D45AA1 /* Rotation.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA78DFCA55A80CFCACF93EC1 /* Rotation.swift */; };
 		54B9ADEFA1AC7A5634CD6CBA /* AVImpactStatsApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 103F6FC6DA7392C554FE3D6C /* AVImpactStatsApp.swift */; };
 		5A10BDB5AEF5FC0657E67218 /* SubOutSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5D55C3C11CA00D2F8F21BEB /* SubOutSheet.swift */; };
 		5DC45DF70C90E3B7089D1151 /* PlayerStatCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = F433504E24CFCF4BFEC381E4 /* PlayerStatCard.swift */; };
@@ -54,6 +55,7 @@
 		931706073BB5CC8279437596 /* StatCalculatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatCalculatorTests.swift; sourceTree = "<group>"; };
 		C032FE2B3545CA0F6D7D39FC /* AVImpactStatsTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = AVImpactStatsTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C5D55C3C11CA00D2F8F21BEB /* SubOutSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubOutSheet.swift; sourceTree = "<group>"; };
+		CA78DFCA55A80CFCACF93EC1 /* Rotation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Rotation.swift; sourceTree = "<group>"; };
 		DC60EC0E942B54AC60039155 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		DDD3DC66B987F5642690BBAB /* StatCalculator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatCalculator.swift; sourceTree = "<group>"; };
 		E15A8DDBF9CB31A94C28EA8C /* ShorthandParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShorthandParser.swift; sourceTree = "<group>"; };
@@ -71,6 +73,7 @@
 			isa = PBXGroup;
 			children = (
 				EDD9081B83352AEF0268FA5F /* Models.swift */,
+				CA78DFCA55A80CFCACF93EC1 /* Rotation.swift */,
 				E15A8DDBF9CB31A94C28EA8C /* ShorthandParser.swift */,
 				DDD3DC66B987F5642690BBAB /* StatCalculator.swift */,
 			);
@@ -306,6 +309,7 @@
 				5DC45DF70C90E3B7089D1151 /* PlayerStatCard.swift in Sources */,
 				230B6D2617EAF446848D91A4 /* RootView.swift in Sources */,
 				9AEE4C1430B0B2945CA5F856 /* RosterSetupView.swift in Sources */,
+				4F193BA9419C4EF5A3D45AA1 /* Rotation.swift in Sources */,
 				2929BA9DA433169F1603E613 /* ShorthandParser.swift in Sources */,
 				B2F6C023C98769F2C640FB97 /* StatCalculator.swift in Sources */,
 				5A10BDB5AEF5FC0657E67218 /* SubOutSheet.swift in Sources */,
