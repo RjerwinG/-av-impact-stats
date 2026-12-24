@@ -7,11 +7,13 @@ export interface RotationPlayer {
 }
 
 export interface RotationState {
-  /** On-court player ids. Index 0 is position 1, the serving position. */
+  /** Starting-six player ids. Index 0 is position 1, the serving position. */
   order: string[];
   liberoId: string | null;
   /** Player the libero is covering, kept across rotations. */
   liberoReplacedId: string | null;
+  /** True while the libero is in play above the starting six. */
+  liberoActive: boolean;
 }
 
 export function isRotationPosition(value: unknown): value is RotationPosition {
@@ -31,7 +33,7 @@ export function isLiberoHoldPosition(position: number): boolean {
 }
 
 export function emptyRotation(): RotationState {
-  return { order: [], liberoId: null, liberoReplacedId: null };
+  return { order: [], liberoId: null, liberoReplacedId: null, liberoActive: false };
 }
 
 export function defaultRotation(players: RotationPlayer[]): RotationState {
@@ -50,22 +52,6 @@ function playerById(players: RotationPlayer[], id: string | null): RotationPlaye
 export function sanitizeRotation(raw: unknown, players: RotationPlayer[]): RotationState {
   const rec = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const known = new Set(players.map((player) => player.id));
-  const court = onCourtIds(players);
-  const courtSet = new Set(court);
-  const seen = new Set<string>();
-  const order: string[] = [];
-
-  if (Array.isArray(rec.order)) {
-    for (const item of rec.order) {
-      if (typeof item !== "string" || !courtSet.has(item) || seen.has(item)) continue;
-      seen.add(item);
-      order.push(item);
-    }
-  }
-  for (const id of court) {
-    if (!seen.has(id)) order.push(id);
-  }
-
   const liberoId =
     typeof rec.liberoId === "string" && known.has(rec.liberoId) ? rec.liberoId : null;
   let liberoReplacedId =
@@ -73,14 +59,46 @@ export function sanitizeRotation(raw: unknown, players: RotationPlayer[]): Rotat
       ? rec.liberoReplacedId
       : null;
   if (liberoReplacedId === liberoId) liberoReplacedId = null;
-  if (liberoId && courtSet.has(liberoId) && liberoReplacedId && courtSet.has(liberoReplacedId)) {
-    liberoReplacedId = null;
+
+  const rawOrder = Array.isArray(rec.order) ? rec.order : [];
+  const migratedOrder = rawOrder.map((item) => {
+    if (typeof item !== "string") return item;
+    if (liberoId && item === liberoId && liberoReplacedId) return liberoReplacedId;
+    return item;
+  });
+
+  const skipCoveringLibero = Boolean(liberoId && liberoReplacedId);
+  const court = onCourtIds(players).filter((id) => !(skipCoveringLibero && id === liberoId));
+  const preferred = [
+    ...migratedOrder.filter((item): item is string => typeof item === "string" && known.has(item)),
+    ...court,
+  ];
+  const seen = new Set<string>();
+  const order: string[] = [];
+  for (const id of preferred) {
+    if (seen.has(id) || (skipCoveringLibero && id === liberoId)) continue;
+    seen.add(id);
+    order.push(id);
+    if (order.length >= 6) break;
   }
-  if (liberoId && !courtSet.has(liberoId) && liberoReplacedId && !courtSet.has(liberoReplacedId)) {
+
+  if (liberoReplacedId && !order.includes(liberoReplacedId)) {
     liberoReplacedId = null;
   }
 
-  return { order, liberoId, liberoReplacedId };
+  let liberoActive = rec.liberoActive === true;
+  if (rec.liberoActive == null && liberoId && liberoReplacedId) {
+    const libero = playerById(players, liberoId);
+    const replaced = playerById(players, liberoReplacedId);
+    liberoActive = Boolean(libero?.onCourt && replaced && !replaced.onCourt);
+  }
+  if (!liberoId || !liberoReplacedId) liberoActive = false;
+  if (liberoActive && liberoReplacedId) {
+    const pos = order.indexOf(liberoReplacedId) + 1;
+    if (!isLiberoHoldPosition(pos)) liberoActive = false;
+  }
+
+  return { order, liberoId, liberoReplacedId, liberoActive };
 }
 
 export function positionOf(state: RotationState, playerId: string): RotationPosition | null {
@@ -120,25 +138,21 @@ export function cyclePlayerPosition(state: RotationState, playerId: string): Rot
 }
 
 export function designateLibero(state: RotationState, liberoId: string | null): RotationState {
-  if (!liberoId) return { ...state, liberoId: null, liberoReplacedId: null };
+  if (!liberoId) return { ...state, liberoId: null, liberoReplacedId: null, liberoActive: false };
   if (state.liberoId === liberoId) return state;
-  return { ...state, liberoId, liberoReplacedId: null };
+  return { ...state, liberoId, liberoReplacedId: null, liberoActive: false };
 }
 
-function withCourtFlags(
-  players: RotationPlayer[],
-  onCourt: Set<string>
-): RotationPlayer[] {
+export function startingSixPlayers<T extends RotationPlayer>(state: RotationState, players: T[]): T[] {
+  const byId = new Map(players.map((player) => [player.id, player]));
+  return state.order.map((id) => byId.get(id)).filter((player): player is T => Boolean(player));
+}
+
+export function syncStartingSix<T extends RotationPlayer>(state: RotationState, players: T[]): T[] {
+  const six = new Set(state.order);
   return players.map((player) =>
-    player.onCourt === onCourt.has(player.id) ? player : { ...player, onCourt: onCourt.has(player.id) }
+    player.onCourt === six.has(player.id) ? player : { ...player, onCourt: six.has(player.id) }
   );
-}
-
-function applyOrder(
-  players: RotationPlayer[],
-  order: string[]
-): RotationPlayer[] {
-  return withCourtFlags(players, new Set(order));
 }
 
 export function replaceInRotation(
@@ -169,11 +183,14 @@ export function replaceInRotation(
     liberoReplacedId = null;
   }
 
+  if (state.liberoReplacedId && outId === state.liberoReplacedId) {
+    liberoReplacedId = inId === state.liberoId ? null : inId;
+  }
   const rotation = sanitizeRotation(
-    { order, liberoId: state.liberoId, liberoReplacedId },
+    { order, liberoId: state.liberoId, liberoReplacedId, liberoActive: state.liberoActive },
     nextPlayers
   );
-  return { rotation, players: applyOrder(nextPlayers, rotation.order) };
+  return { rotation, players: syncStartingSix(rotation, nextPlayers) };
 }
 
 export function moveCourtStatus(
@@ -193,10 +210,15 @@ export function moveCourtStatus(
     liberoReplacedId = null;
   }
   const rotation = sanitizeRotation(
-    { order: state.order, liberoId: state.liberoId, liberoReplacedId },
+    {
+      order: state.order,
+      liberoId: state.liberoId,
+      liberoReplacedId,
+      liberoActive: state.liberoActive,
+    },
     nextPlayers
   );
-  return { rotation, players: applyOrder(nextPlayers, rotation.order) };
+  return { rotation, players: syncStartingSix(rotation, nextPlayers) };
 }
 
 export function removePlayerFromRotation(
@@ -215,24 +237,8 @@ export function removePlayerFromRotation(
   );
 }
 
-function swapLibero(
-  state: RotationState,
-  players: RotationPlayer[],
-  targetId: string
-): { rotation: RotationState; players: RotationPlayer[] } {
-  const liberoId = state.liberoId;
-  if (!liberoId) return { rotation: state, players };
-  return replaceInRotation(
-    { ...state, liberoReplacedId: targetId },
-    players,
-    targetId,
-    liberoId
-  );
-}
-
 export function liberoTargetId(state: RotationState): string | null {
-  if (!state.liberoId) return null;
-  if (state.order.includes(state.liberoId)) return null;
+  if (!state.liberoId || state.liberoActive) return null;
   if (state.liberoReplacedId) {
     const pos = positionOf(state, state.liberoReplacedId);
     if (pos && isLiberoHoldPosition(pos)) return state.liberoReplacedId;
@@ -249,51 +255,41 @@ export function bringLiberoIn(
   players: RotationPlayer[],
   targetId?: string | null
 ): { rotation: RotationState; players: RotationPlayer[] } {
-  const libero = playerById(players, state.liberoId);
-  if (!libero || libero.onCourt) return { rotation: state, players };
+  if (!state.liberoId || state.liberoActive) return { rotation: state, players };
   const target = targetId ?? liberoTargetId(state);
   if (!target) return { rotation: state, players };
   const pos = positionOf(state, target);
   if (!pos || !isLiberoHoldPosition(pos)) return { rotation: state, players };
-  return swapLibero(state, players, target);
+  const rotation = sanitizeRotation(
+    {
+      ...state,
+      liberoReplacedId: target,
+      liberoActive: true,
+    },
+    players
+  );
+  return { rotation, players: syncStartingSix(rotation, players) };
 }
 
 export function takeLiberoOut(
   state: RotationState,
   players: RotationPlayer[]
 ): { rotation: RotationState; players: RotationPlayer[] } {
-  const liberoId = state.liberoId;
-  const replacedId = state.liberoReplacedId;
-  if (!liberoId || !replacedId) return { rotation: state, players };
-  if (!state.order.includes(liberoId)) return { rotation: state, players };
-  const replaced = playerById(players, replacedId);
-  if (!replaced || replaced.onCourt) return { rotation: state, players };
-  return replaceInRotation(state, players, liberoId, replacedId);
+  if (!state.liberoId || !state.liberoActive) return { rotation: state, players };
+  const rotation = sanitizeRotation(
+    { ...state, liberoActive: false },
+    players
+  );
+  return { rotation, players: syncStartingSix(rotation, players) };
 }
 
-function applyLiberoRotationRules(
-  state: RotationState,
-  players: RotationPlayer[]
-): { rotation: RotationState; players: RotationPlayer[] } {
-  const liberoId = state.liberoId;
-  if (!liberoId) return { rotation: state, players };
-
-  const liberoPos = positionOf(state, liberoId);
-  if (liberoPos && (liberoPos === 1 || isFrontRow(liberoPos))) {
-    if (state.liberoReplacedId) {
-      return takeLiberoOut(state, players);
-    }
-    return { rotation: state, players };
+function applyLiberoRotationRules(state: RotationState): RotationState {
+  if (!state.liberoId || !state.liberoReplacedId) {
+    return { ...state, liberoActive: false };
   }
-
-  if (!state.order.includes(liberoId) && state.liberoReplacedId) {
-    const replacedPos = positionOf(state, state.liberoReplacedId);
-    if (replacedPos && isLiberoHoldPosition(replacedPos)) {
-      return bringLiberoIn(state, players, state.liberoReplacedId);
-    }
-  }
-
-  return { rotation: state, players };
+  const replacedPos = positionOf(state, state.liberoReplacedId);
+  const liberoActive = Boolean(replacedPos && isLiberoHoldPosition(replacedPos));
+  return { ...state, liberoActive };
 }
 
 export function rotateOnce(
@@ -302,18 +298,20 @@ export function rotateOnce(
 ): { rotation: RotationState; players: RotationPlayer[] } {
   if (state.order.length < 2) return { rotation: state, players };
   const order = [...state.order.slice(1), state.order[0]];
-  const rotated = sanitizeRotation(
-    { order, liberoId: state.liberoId, liberoReplacedId: state.liberoReplacedId },
-    players
+  const rotated = applyLiberoRotationRules(
+    sanitizeRotation(
+      {
+        order,
+        liberoId: state.liberoId,
+        liberoReplacedId: state.liberoReplacedId,
+        liberoActive: state.liberoActive,
+      },
+      players
+    )
   );
-  return applyLiberoRotationRules(rotated, applyOrder(players, rotated.order));
+  return { rotation: rotated, players: syncStartingSix(rotated, players) };
 }
 
 export function sortedOnCourtIds(state: RotationState, players: RotationPlayer[]): string[] {
-  const court = onCourtIds(players);
-  const ordered = state.order.filter((id) => court.includes(id));
-  for (const id of court) {
-    if (!ordered.includes(id)) ordered.push(id);
-  }
-  return ordered;
+  return startingSixPlayers(state, players).map((player) => player.id);
 }

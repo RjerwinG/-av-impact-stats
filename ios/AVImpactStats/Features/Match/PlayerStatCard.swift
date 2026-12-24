@@ -11,8 +11,7 @@ struct PlayerStatCard: View {
         let tone = StatCalculator.hitPctTone(kills: line.kills, errors: line.errors, attempts: attempts)
 
         let position = store.rotation.position(of: player.id)
-        let isLibero = store.rotation.liberoId == player.id
-        let replaced = store.snapshot.players.first { $0.id == store.rotation.liberoReplacedId }
+        let coveredByLibero = store.rotation.isLiberoActive && store.rotation.liberoReplacedId == player.id
 
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
@@ -37,20 +36,9 @@ struct PlayerStatCard: View {
                             .font(.caption.weight(.semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.65)
-                        if isLibero {
-                            Text("L")
-                                .font(.caption2.weight(.black))
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 1)
-                                .background(Color(hex: "#0F766E"))
-                                .foregroundStyle(.white)
-                                .clipShape(RoundedRectangle(cornerRadius: 4))
-                                .accessibilityIdentifier("liberoBadge-\(player.id)")
-                                .accessibilityLabel("Libero")
-                        }
                     }
-                    if isLibero, let replaced {
-                        Text("for \(replaced.shortCourtName)")
+                    if coveredByLibero {
+                        Text("libero covering")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(Color(hex: "#0F766E"))
                     }
@@ -116,6 +104,93 @@ struct PlayerStatCard: View {
         case .danger: return ImpactTheme.danger
         case nil: return ImpactTheme.secondaryText
         }
+    }
+}
+
+struct LiberoStatCard: View {
+    @Environment(MatchStore.self) private var store
+    let player: Player
+
+    var body: some View {
+        let line = store.line(for: player.id)
+        let attempts = StatCalculator.totalAttempts(line)
+        let pct = StatCalculator.formatHitPct(kills: line.kills, errors: line.errors, attempts: attempts)
+        let replaced = store.snapshot.players.first { $0.id == store.rotation.liberoReplacedId }
+        let covering = store.rotation.isLiberoActive
+
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Libero")
+                .font(.caption2.weight(.heavy))
+                .foregroundStyle(Color(hex: "#0F766E"))
+            HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 4) {
+                        Text("L")
+                            .font(.caption2.weight(.black))
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(Color(hex: "#0F766E"))
+                            .foregroundStyle(.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                            .accessibilityIdentifier("liberoBadge-\(player.id)")
+                            .accessibilityLabel("Libero")
+                        Text(player.number.isEmpty ? player.shortCourtName : "#\(player.number) \(player.shortCourtName)")
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.65)
+                    }
+                    Text(
+                        covering && replaced != nil
+                            ? "for \(replaced!.shortCourtName)"
+                            : replaced != nil
+                                ? "covers \(replaced!.shortCourtName)"
+                                : covering ? "in play" : "on bench"
+                    )
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Color(hex: "#0F766E"))
+                    Text(pct)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(ImpactTheme.secondaryText)
+                }
+                .frame(minWidth: 86, alignment: .leading)
+                categoryMenu(.attack, summary: "\(line.kills)")
+                categoryMenu(.defense, summary: "\(line.digs)")
+                categoryMenu(.receive, summary: StatCalculator.formatPassRating(line))
+                categoryMenu(.serve, summary: "\(line.aces)")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(Color(hex: "#0F766E").opacity(0.10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(Color(hex: "#0F766E"), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .accessibilityIdentifier("liberoCard-\(player.id)")
+    }
+
+    private func categoryMenu(_ category: StatCategory, summary: String) -> some View {
+        Button {
+            store.openStatMenu(playerID: player.id, category: category)
+        } label: {
+            VStack(spacing: 1) {
+                Text(category.acronym)
+                    .font(.caption2.weight(.heavy))
+                    .foregroundStyle(ImpactTheme.text)
+                Text(summary)
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(ImpactTheme.secondaryText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+            .frame(width: 40, height: 40)
+            .background(ImpactTheme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .disabled(store.isMatchView)
+        .accessibilityIdentifier("category-\(player.id)-\(category.rawValue)")
+        .accessibilityLabel("\(category.title) for \(player.name)")
     }
 }
 

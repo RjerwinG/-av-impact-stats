@@ -44,7 +44,8 @@ import {
   rotateOnce,
   sanitizeRotation,
   servingPlayerId,
-  sortedOnCourtIds,
+  startingSixPlayers,
+  syncStartingSix,
   takeLiberoOut,
   type RotationState,
 } from "./rotation";
@@ -1378,9 +1379,11 @@ export default function App() {
   const [activeView, setActiveView] = useState<SetView>(
     typeof SAVED?.activeView === "string" ? (SAVED.activeView as SetView) : "set1"
   );
-  const [players, setPlayers] = useState<Player[]>(
-    Array.isArray(SAVED?.players) ? migrateSavedPlayers(SAVED.players) : DEFAULT_PLAYERS
-  );
+  const [players, setPlayers] = useState<Player[]>(() => {
+    const loadedPlayers = Array.isArray(SAVED?.players) ? migrateSavedPlayers(SAVED.players) : DEFAULT_PLAYERS;
+    const loadedRotation = sanitizeRotation(SAVED?.rotation, loadedPlayers);
+    return syncStartingSix(loadedRotation, loadedPlayers);
+  });
   const [rotation, setRotation] = useState<RotationState>(() => {
     const loadedPlayers = Array.isArray(SAVED?.players) ? migrateSavedPlayers(SAVED.players) : DEFAULT_PLAYERS;
     return sanitizeRotation(SAVED?.rotation, loadedPlayers);
@@ -1480,16 +1483,17 @@ export default function App() {
       );
   const awayPct = 100 - homePct;
 
-  const onCourtPlayers = useMemo<Player[]>(() => {
-    const byId = new Map(players.map((player: Player) => [player.id, player]));
-    return sortedOnCourtIds(rotation, players)
-      .map((id) => byId.get(id))
-      .filter((player): player is Player => Boolean(player));
-  }, [players, rotation]);
+  const onCourtPlayers = useMemo<Player[]>(
+    () => startingSixPlayers(rotation, players),
+    [players, rotation]
+  );
 
   const benchPlayers = useMemo<Player[]>(
-    () => players.filter((p: Player) => !p.onCourt),
-    [players]
+    () =>
+      players.filter(
+        (p: Player) => !p.onCourt && !(rotation.liberoActive && p.id === rotation.liberoId)
+      ),
+    [players, rotation]
   );
 
   const courtIsFull = onCourtPlayers.length >= MAX_ON_COURT;
@@ -1497,9 +1501,9 @@ export default function App() {
   const servingPlayer = players.find((player: Player) => player.id === servingId) ?? null;
   const designatedLibero = players.find((player: Player) => player.id === rotation.liberoId) ?? null;
   const liberoReplaced = players.find((player: Player) => player.id === rotation.liberoReplacedId) ?? null;
-  const liberoOnCourt = Boolean(designatedLibero?.onCourt);
+  const liberoOnCourt = Boolean(rotation.liberoActive);
   const canBringLiberoIn = Boolean(designatedLibero && !liberoOnCourt && liberoTargetId(rotation));
-  const canTakeLiberoOut = Boolean(liberoOnCourt && liberoReplaced && !liberoReplaced.onCourt);
+  const canTakeLiberoOut = Boolean(liberoOnCourt);
 
   const subbingOutPlayer = useMemo<Player | null>(
     () => players.find((p: Player) => p.id === subbingOutId) ?? null,
@@ -2295,8 +2299,9 @@ export default function App() {
       if (typeof saved.activeView === "string") setActiveView(saved.activeView as SetView);
       if (Array.isArray(saved.players)) {
         const restored = migrateSavedPlayers(saved.players);
-        setPlayers(restored);
-        setRotation(sanitizeRotation(saved.rotation, restored));
+        const restoredRotation = sanitizeRotation(saved.rotation, restored);
+        setPlayers(syncStartingSix(restoredRotation, restored));
+        setRotation(restoredRotation);
       }
       let restoredStats = stats;
       if (saved.stats && typeof saved.stats === "object") {
@@ -2318,6 +2323,8 @@ export default function App() {
       const restoredView = typeof saved.activeView === "string" ? (saved.activeView as SetView) : activeView;
       const restoredPlayers = Array.isArray(saved.players) ? migrateSavedPlayers(saved.players) : players;
       const restoredRotation = sanitizeRotation(saved.rotation ?? rotation, restoredPlayers);
+      const syncedPlayers = syncStartingSix(restoredRotation, restoredPlayers);
+      setPlayers(syncedPlayers);
       setHistory(restoredHistory);
       setSwearCount(restoredTally);
       setScores(restoredScores);
@@ -2328,7 +2335,7 @@ export default function App() {
         swearCount: restoredTally,
         matchLabel: restoredLabel,
         activeView: restoredView,
-        players: restoredPlayers,
+        players: syncedPlayers,
         scores: restoredScores,
         rotation: restoredRotation,
       });
@@ -3535,6 +3542,99 @@ export default function App() {
           ) : null}
         </div>
 
+        {designatedLibero ? (
+          <div className="av-libero-slot av-no-print">
+            <div className="av-libero-slot-label">Libero</div>
+            {(() => {
+              const player = designatedLibero;
+              const line = getPlayerLineForView(player.id, activeView);
+              const ta = totalAttempts(line);
+              const pct = formatHitPct(line.kills, line.errors, ta);
+              const pctTone = hitPctTone(line.kills, line.errors, ta);
+              const pctColor =
+                pctTone === "success"
+                  ? theme.text.success
+                  : pctTone === "danger"
+                    ? theme.text.danger
+                    : theme.text.primary;
+              return (
+                <div
+                  className="av-board-row av-libero-row"
+                  style={{
+                    ...boardRowStyle,
+                    background: `${colorFor(player.id)}1F`,
+                    borderLeft: `6px solid ${colorFor(player.id)}`,
+                    borderRadius: theme.radius.md,
+                    marginBottom: 4,
+                  }}
+                >
+                  <div>
+                    <div
+                      className="av-player-label"
+                      style={{
+                        fontWeight: theme.weight.semibold,
+                        color: theme.text.primary,
+                        fontSize: theme.font.body2.fontSize,
+                      }}
+                    >
+                      <span className="av-libero-badge" title="Libero">
+                        L
+                      </span>
+                      <PlayerIdentity
+                        number={player.number}
+                        name={formatOnCourtName(player.name)}
+                        colorIndex={rosterColorIndex(players, player.id)}
+                      />
+                    </div>
+                    <div className="av-lineup-actions" style={{ marginTop: 4 }}>
+                      <span className="av-libero-for">
+                        {liberoOnCourt && liberoReplaced
+                          ? `for ${formatOnCourtName(liberoReplaced.name)}`
+                          : liberoReplaced
+                            ? `covers ${formatOnCourtName(liberoReplaced.name)}`
+                            : liberoOnCourt
+                              ? "in play"
+                              : "on bench"}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="av-category-cell">{renderCategoryButton(player, "attack", line)}</div>
+                  <div className="av-category-cell" style={{ borderLeft: `1px solid ${theme.border.subtle}`, paddingLeft: 8 }}>
+                    {renderCategoryButton(player, "defense", line)}
+                  </div>
+                  <div className="av-category-cell" style={{ borderLeft: `1px solid ${theme.border.subtle}`, paddingLeft: 8 }}>
+                    {renderCategoryButton(player, "receive", line)}
+                  </div>
+                  <div className="av-category-cell" style={{ borderLeft: `1px solid ${theme.border.subtle}`, paddingLeft: 8 }}>
+                    {renderCategoryButton(player, "serve", line)}
+                  </div>
+                  <div style={{ textAlign: "right" }}>
+                    <div
+                      style={{
+                        fontFamily: theme.font.mono,
+                        fontWeight: theme.weight.semibold,
+                        color: pctColor,
+                        fontSize: theme.font.body2.fontSize,
+                      }}
+                    >
+                      {pct}
+                    </div>
+                    <div
+                      style={{
+                        fontFamily: theme.font.mono,
+                        color: theme.text.tertiary,
+                        fontSize: theme.font.caption.fontSize,
+                      }}
+                    >
+                      {ta} TA
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        ) : null}
+
         <div className="av-print-scroll av-board-scroll av-no-print" style={{ overflowX: "auto", marginTop: 6 }}>
           <div className="av-board av-volley-board" style={{ minWidth: 760 }}>
             <div
@@ -3570,7 +3670,7 @@ export default function App() {
               const isSelectedOut = subbingOutId === player.id;
               const awaitingReplace = Boolean(subbingInPlayer);
               const courtPosition = positionOf(rotation, player.id);
-              const isLibero = rotation.liberoId === player.id;
+              const coveredByLibero = rotation.liberoActive && rotation.liberoReplacedId === player.id;
 
               return (
                 <div
@@ -3613,15 +3713,10 @@ export default function App() {
                         name={formatOnCourtName(player.name)}
                         colorIndex={rosterColorIndex(players, player.id)}
                       />
-                      {isLibero ? (
-                        <span className="av-libero-badge" title="Libero">
-                          L
-                        </span>
-                      ) : null}
                     </div>
                     <div className="av-lineup-actions" style={{ marginTop: 4 }}>
-                      {isLibero && liberoReplaced ? (
-                        <span className="av-libero-for">for {formatOnCourtName(liberoReplaced.name)}</span>
+                      {coveredByLibero ? (
+                        <span className="av-libero-for">libero covering</span>
                       ) : null}
                       <button
                         type="button"

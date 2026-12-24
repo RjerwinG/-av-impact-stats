@@ -28,11 +28,18 @@ final class MatchStore {
     }
 
     var onCourtPlayers: [Player] {
-        let byId = Dictionary(uniqueKeysWithValues: snapshot.players.map { ($0.id, $0) })
-        return RotationLogic.sortedOnCourtIds(rotation, players: snapshot.players).compactMap { byId[$0] }
+        RotationLogic.startingSix(rotation, players: snapshot.players)
     }
 
-    var benchPlayers: [Player] { snapshot.players.filter { !$0.onCourt } }
+    var benchPlayers: [Player] {
+        snapshot.players.filter { player in
+            !player.onCourt && !(rotation.isLiberoActive && player.id == rotation.liberoId)
+        }
+    }
+
+    var designatedLibero: Player? {
+        snapshot.players.first { $0.id == rotation.liberoId }
+    }
 
     var courtIsFull: Bool { onCourtPlayers.count >= RosterDefaults.maxOnCourt }
 
@@ -342,6 +349,7 @@ final class MatchStore {
             snapshot.opponentName = "Opponent"
         }
         snapshot.rotation = RotationState.sanitized(snapshot.rotation, players: snapshot.players)
+        snapshot.players = RotationLogic.syncStartingSix(rotation, players: snapshot.players)
     }
 }
 

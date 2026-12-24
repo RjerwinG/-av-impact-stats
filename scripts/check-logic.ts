@@ -859,29 +859,43 @@ assert.equal(positionOf(resetPositions, "p2"), 1);
 let liberoState = designateLibero(startRotation, "p8");
 assert.equal(liberoState.liberoId, "p8");
 const liberoIn = bringLiberoIn(liberoState, DEFAULT_PLAYERS, "p5");
-assert.equal(liberoIn.rotation.order.includes("p8"), true);
+assert.equal(liberoIn.rotation.order.includes("p8"), false);
+assert.deepEqual(liberoIn.rotation.order, ["p1", "p2", "p3", "p4", "p5", "p6"]);
 assert.equal(liberoIn.rotation.liberoReplacedId, "p5");
-assert.equal(liberoIn.players.find((player) => player.id === "p8")?.onCourt, true);
-assert.equal(liberoIn.players.find((player) => player.id === "p5")?.onCourt, false);
-assert.equal(positionOf(liberoIn.rotation, "p8"), 5);
+assert.equal(liberoIn.rotation.liberoActive, true);
+assert.equal(liberoIn.players.find((player) => player.id === "p8")?.onCourt, false);
+assert.equal(liberoIn.players.find((player) => player.id === "p5")?.onCourt, true);
+assert.equal(positionOf(liberoIn.rotation, "p5"), 5);
 
 const afterLiberoRotate = rotateOnce(liberoIn.rotation, liberoIn.players);
-assert.equal(afterLiberoRotate.players.find((player) => player.id === "p8")?.onCourt, false);
+assert.equal(afterLiberoRotate.rotation.order.includes("p8"), false);
 assert.equal(afterLiberoRotate.players.find((player) => player.id === "p5")?.onCourt, true);
 assert.equal(positionOf(afterLiberoRotate.rotation, "p5"), 4);
 assert.equal(afterLiberoRotate.rotation.liberoReplacedId, "p5");
+assert.equal(afterLiberoRotate.rotation.liberoActive, false);
 
 let backRowAgain = afterLiberoRotate;
 for (let i = 0; i < 4; i += 1) {
   backRowAgain = rotateOnce(backRowAgain.rotation, backRowAgain.players);
 }
-assert.equal(backRowAgain.players.find((player) => player.id === "p8")?.onCourt, true);
-assert.equal(backRowAgain.players.find((player) => player.id === "p5")?.onCourt, false);
-assert.equal(positionOf(backRowAgain.rotation, "p8") === 5 || positionOf(backRowAgain.rotation, "p8") === 6, true);
+assert.equal(backRowAgain.rotation.order.includes("p5"), true);
+assert.equal(backRowAgain.rotation.order.includes("p8"), false);
+assert.equal(backRowAgain.rotation.liberoActive, true);
+assert.equal(positionOf(backRowAgain.rotation, "p5") === 5 || positionOf(backRowAgain.rotation, "p5") === 6, true);
 
 const liberoOut = takeLiberoOut(liberoIn.rotation, liberoIn.players);
-assert.equal(liberoOut.players.find((player) => player.id === "p8")?.onCourt, false);
+assert.equal(liberoOut.rotation.liberoActive, false);
 assert.equal(liberoOut.players.find((player) => player.id === "p5")?.onCourt, true);
+assert.deepEqual(liberoOut.rotation.order, ["p1", "p2", "p3", "p4", "p5", "p6"]);
+
+const migratedLibero = sanitizeRotation(
+  { order: ["p1", "p2", "p3", "p4", "p8", "p6"], liberoId: "p8", liberoReplacedId: "p5" },
+  DEFAULT_PLAYERS.map((player) =>
+    player.id === "p8" ? { ...player, onCourt: true } : player.id === "p5" ? { ...player, onCourt: false } : player
+  )
+);
+assert.deepEqual(migratedLibero.order, ["p1", "p2", "p3", "p4", "p5", "p6"]);
+assert.equal(migratedLibero.liberoActive, true);
 
 const swapped = replaceInRotation(startRotation, DEFAULT_PLAYERS, "p1", "p8");
 assert.equal(swapped.rotation.order[0], "p8");

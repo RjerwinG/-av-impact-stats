@@ -10,37 +10,60 @@ enum RotationPosition: Int, Codable, CaseIterable {
 }
 
 struct RotationState: Codable, Equatable {
-    /// On-court player ids. Index 0 is position 1, the serving position.
+    /// Starting-six player ids. Index 0 is position 1, the serving position.
     var order: [String]
     var liberoId: String?
     var liberoReplacedId: String?
+    var liberoActive: Bool?
 
-    static let empty = RotationState(order: [], liberoId: nil, liberoReplacedId: nil)
+    static let empty = RotationState(order: [], liberoId: nil, liberoReplacedId: nil, liberoActive: false)
+
+    var isLiberoActive: Bool { liberoActive == true }
 
     static func sanitized(_ raw: RotationState?, players: [Player]) -> RotationState {
         let known = Set(players.map(\.id))
-        let court = players.filter(\.onCourt).map(\.id)
-        let courtSet = Set(court)
-        var seen = Set<String>()
-        var order: [String] = []
-        for id in raw?.order ?? [] where courtSet.contains(id) && !seen.contains(id) {
-            seen.insert(id)
-            order.append(id)
-        }
-        for id in court where !seen.contains(id) {
-            order.append(id)
-        }
-
         let liberoId = raw?.liberoId.flatMap { known.contains($0) ? $0 : nil }
         var liberoReplacedId = raw?.liberoReplacedId.flatMap { known.contains($0) ? $0 : nil }
         if liberoReplacedId == liberoId { liberoReplacedId = nil }
-        if let liberoId, courtSet.contains(liberoId), let replaced = liberoReplacedId, courtSet.contains(replaced) {
+
+        let skipCoveringLibero = liberoId != nil && liberoReplacedId != nil
+        let migratedOrder = (raw?.order ?? []).map { id -> String in
+            if skipCoveringLibero, id == liberoId, let replaced = liberoReplacedId {
+                return replaced
+            }
+            return id
+        }
+        let court = players.filter(\.onCourt).map(\.id).filter { !(skipCoveringLibero && $0 == liberoId) }
+        var seen = Set<String>()
+        var order: [String] = []
+        for id in migratedOrder + court where known.contains(id) && !seen.contains(id) && !(skipCoveringLibero && id == liberoId) {
+            seen.insert(id)
+            order.append(id)
+            if order.count >= 6 { break }
+        }
+
+        if let replaced = liberoReplacedId, !order.contains(replaced) {
             liberoReplacedId = nil
         }
-        if let liberoId, !courtSet.contains(liberoId), let replaced = liberoReplacedId, !courtSet.contains(replaced) {
-            liberoReplacedId = nil
+
+        var liberoActive = raw?.liberoActive == true
+        if raw?.liberoActive == nil, let liberoId, let replaced = liberoReplacedId {
+            let liberoOnCourt = players.first { $0.id == liberoId }?.onCourt == true
+            let replacedOnCourt = players.first { $0.id == replaced }?.onCourt == true
+            liberoActive = liberoOnCourt && !replacedOnCourt
         }
-        return RotationState(order: order, liberoId: liberoId, liberoReplacedId: liberoReplacedId)
+        if liberoId == nil || liberoReplacedId == nil { liberoActive = false }
+        if liberoActive, let replaced = liberoReplacedId, let index = order.firstIndex(of: replaced) {
+            let pos = RotationPosition(rawValue: index + 1)
+            if pos?.isLiberoHold != true { liberoActive = false }
+        }
+
+        return RotationState(
+            order: order,
+            liberoId: liberoId,
+            liberoReplacedId: liberoReplacedId,
+            liberoActive: liberoActive
+        )
     }
 
     func position(of playerId: String) -> RotationPosition? {
@@ -76,10 +99,19 @@ enum RotationLogic {
 
     static func designateLibero(_ state: RotationState, liberoId: String?) -> RotationState {
         guard let liberoId else {
-            return RotationState(order: state.order, liberoId: nil, liberoReplacedId: nil)
+            return RotationState(order: state.order, liberoId: nil, liberoReplacedId: nil, liberoActive: false)
         }
         if state.liberoId == liberoId { return state }
-        return RotationState(order: state.order, liberoId: liberoId, liberoReplacedId: nil)
+        return RotationState(order: state.order, liberoId: liberoId, liberoReplacedId: nil, liberoActive: false)
+    }
+
+    static func startingSix(_ state: RotationState, players: [Player]) -> [Player] {
+        let byId = Dictionary(uniqueKeysWithValues: players.map { ($0.id, $0) })
+        return state.order.compactMap { byId[$0] }
+    }
+
+    static func syncStartingSix(_ state: RotationState, players: [Player]) -> [Player] {
+        applyCourt(players, order: state.order)
     }
 
     static func replace(
@@ -107,11 +139,16 @@ enum RotationLogic {
         if let liberoId = state.liberoId, inId == liberoId {
             liberoReplacedId = outId
         } else if outId == state.liberoReplacedId {
-            liberoReplacedId = nil
+            liberoReplacedId = inId == state.liberoId ? nil : inId
         }
 
         let rotation = RotationState.sanitized(
-            RotationState(order: order, liberoId: state.liberoId, liberoReplacedId: liberoReplacedId),
+            RotationState(
+                order: order,
+                liberoId: state.liberoId,
+                liberoReplacedId: liberoReplacedId,
+                liberoActive: state.liberoActive
+            ),
             players: nextPlayers
         )
         nextPlayers = applyCourt(nextPlayers, order: rotation.order)
@@ -135,7 +172,12 @@ enum RotationLogic {
             liberoReplacedId = nil
         }
         let rotation = RotationState.sanitized(
-            RotationState(order: state.order, liberoId: state.liberoId, liberoReplacedId: liberoReplacedId),
+            RotationState(
+                order: state.order,
+                liberoId: state.liberoId,
+                liberoReplacedId: liberoReplacedId,
+                liberoActive: state.liberoActive
+            ),
             players: nextPlayers
         )
         nextPlayers = applyCourt(nextPlayers, order: rotation.order)
@@ -148,14 +190,15 @@ enum RotationLogic {
             RotationState(
                 order: state.order.filter { $0 != playerId },
                 liberoId: state.liberoId == playerId ? nil : state.liberoId,
-                liberoReplacedId: state.liberoReplacedId == playerId ? nil : state.liberoReplacedId
+                liberoReplacedId: state.liberoReplacedId == playerId ? nil : state.liberoReplacedId,
+                liberoActive: state.liberoId == playerId ? false : state.liberoActive
             ),
             players: remaining
         )
     }
 
     static func liberoTargetId(_ state: RotationState) -> String? {
-        guard let liberoId = state.liberoId, !state.order.contains(liberoId) else { return nil }
+        guard let liberoId = state.liberoId, !state.isLiberoActive else { return nil }
         if let replaced = state.liberoReplacedId, let pos = state.position(of: replaced), pos.isLiberoHold {
             return replaced
         }
@@ -172,28 +215,25 @@ enum RotationLogic {
         players: [Player],
         targetId: String? = nil
     ) -> (rotation: RotationState, players: [Player]) {
-        guard let liberoId = state.liberoId,
-              let libero = players.first(where: { $0.id == liberoId }),
-              !libero.onCourt
-        else { return (state, players) }
+        guard state.liberoId != nil, !state.isLiberoActive else { return (state, players) }
         guard let target = targetId ?? liberoTargetId(state) else { return (state, players) }
         guard let pos = state.position(of: target), pos.isLiberoHold else { return (state, players) }
-        var primed = state
-        primed.liberoReplacedId = target
-        return replace(state: primed, players: players, outId: target, inId: liberoId)
+        var next = state
+        next.liberoReplacedId = target
+        next.liberoActive = true
+        let rotation = RotationState.sanitized(next, players: players)
+        return (rotation, syncStartingSix(rotation, players: players))
     }
 
     static func takeLiberoOut(
         state: RotationState,
         players: [Player]
     ) -> (rotation: RotationState, players: [Player]) {
-        guard let liberoId = state.liberoId,
-              let replacedId = state.liberoReplacedId,
-              state.order.contains(liberoId),
-              let replaced = players.first(where: { $0.id == replacedId }),
-              !replaced.onCourt
-        else { return (state, players) }
-        return replace(state: state, players: players, outId: liberoId, inId: replacedId)
+        guard state.liberoId != nil, state.isLiberoActive else { return (state, players) }
+        var next = state
+        next.liberoActive = false
+        let rotation = RotationState.sanitized(next, players: players)
+        return (rotation, syncStartingSix(rotation, players: players))
     }
 
     static func rotateOnce(
@@ -202,40 +242,31 @@ enum RotationLogic {
     ) -> (rotation: RotationState, players: [Player]) {
         guard state.order.count >= 2 else { return (state, players) }
         let order = Array(state.order.dropFirst()) + [state.order[0]]
-        let rotated = RotationState.sanitized(
-            RotationState(order: order, liberoId: state.liberoId, liberoReplacedId: state.liberoReplacedId),
+        var rotated = RotationState.sanitized(
+            RotationState(
+                order: order,
+                liberoId: state.liberoId,
+                liberoReplacedId: state.liberoReplacedId,
+                liberoActive: state.liberoActive
+            ),
             players: players
         )
-        return applyLiberoRules(rotated, players: applyCourt(players, order: rotated.order))
+        rotated = applyLiberoRules(rotated)
+        return (rotated, syncStartingSix(rotated, players: players))
     }
 
     static func sortedOnCourtIds(_ state: RotationState, players: [Player]) -> [String] {
-        let court = players.filter(\.onCourt).map(\.id)
-        var ordered = state.order.filter { court.contains($0) }
-        for id in court where !ordered.contains(id) {
-            ordered.append(id)
-        }
-        return ordered
+        startingSix(state, players: players).map(\.id)
     }
 
-    private static func applyLiberoRules(
-        _ state: RotationState,
-        players: [Player]
-    ) -> (rotation: RotationState, players: [Player]) {
-        guard let liberoId = state.liberoId else { return (state, players) }
-        if let pos = state.position(of: liberoId), pos.isServe || pos.isFrontRow {
-            if state.liberoReplacedId != nil {
-                return takeLiberoOut(state: state, players: players)
-            }
-            return (state, players)
+    private static func applyLiberoRules(_ state: RotationState) -> RotationState {
+        var next = state
+        guard next.liberoId != nil, let replaced = next.liberoReplacedId, let pos = next.position(of: replaced) else {
+            next.liberoActive = false
+            return next
         }
-        if !state.order.contains(liberoId),
-           let replaced = state.liberoReplacedId,
-           let pos = state.position(of: replaced),
-           pos.isLiberoHold {
-            return bringLiberoIn(state: state, players: players, targetId: replaced)
-        }
-        return (state, players)
+        next.liberoActive = pos.isLiberoHold
+        return next
     }
 
     private static func applyCourt(_ players: [Player], order: [String]) -> [Player] {

@@ -2073,6 +2073,27 @@ h1::before {
   line-height: 1;
 }
 
+.av-libero-slot {
+  margin: 6px 0 8px;
+  padding: 6px;
+  border: 1px dashed #0f766e;
+  border-radius: 10px;
+  background: color-mix(in srgb, #0f766e 8%, transparent);
+}
+
+.av-libero-slot-label {
+  margin: 0 0 4px;
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.av-libero-row {
+  margin-bottom: 0 !important;
+}
+
 .av-lineup-actions {
   display: flex;
   align-items: center;
@@ -2134,8 +2155,11 @@ h1::before {
     font-size: 10px;
     padding: 1px 6px;
   }
-  .av-libero-for {
+  .av-volley-board .av-libero-for {
     display: none;
+  }
+  .av-libero-slot .av-libero-for {
+    display: inline;
   }
   .av-lineup-actions {
     flex-wrap: nowrap;

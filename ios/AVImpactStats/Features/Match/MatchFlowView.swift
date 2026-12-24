@@ -152,6 +152,9 @@ struct MatchFlowView: View {
     private var courtSection: some View {
         VStack(alignment: .leading, spacing: 4) {
             rotationBar
+            if let libero = store.designatedLibero {
+                LiberoStatCard(player: libero)
+            }
             Text("In Game (\(store.onCourtPlayers.count)/\(RosterDefaults.maxOnCourt))")
                 .font(.caption.weight(.semibold))
             ForEach(store.onCourtPlayers) { player in
@@ -165,9 +168,9 @@ struct MatchFlowView: View {
         let serving = store.snapshot.players.first { $0.id == rotation.servingPlayerId }
         let libero = store.snapshot.players.first { $0.id == rotation.liberoId }
         let replaced = store.snapshot.players.first { $0.id == rotation.liberoReplacedId }
-        let liberoOnCourt = libero?.onCourt == true
+        let liberoOnCourt = rotation.isLiberoActive
         let canBringIn = libero != nil && !liberoOnCourt && RotationLogic.liberoTargetId(rotation) != nil
-        let canTakeOut = liberoOnCourt && replaced?.onCourt == false
+        let canTakeOut = liberoOnCourt
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {

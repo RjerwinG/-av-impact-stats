@@ -56,7 +56,11 @@ final class AVImpactStatsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Sub out #1 Mikaela Rae Garcia. Pick who comes in."].exists)
         let subIn = app.buttons["subIn-p8"].exists ? app.buttons["subIn-p8"] : app.buttons["Sub In"].firstMatch
         subIn.tap()
-        XCTAssertTrue(app.staticTexts["#8 Leila"].waitForExistence(timeout: 4) || app.staticTexts["#8 Leila Parkhurst"].waitForExistence(timeout: 1))
+        XCTAssertTrue(
+            app.staticTexts["#8 Leila P."].waitForExistence(timeout: 4)
+                || app.staticTexts["#8 Leila"].waitForExistence(timeout: 1)
+                || app.staticTexts["#8 Leila Parkhurst"].waitForExistence(timeout: 1)
+        )
         XCTAssertTrue(app.staticTexts["In Game (6/6)"].exists)
     }
 
