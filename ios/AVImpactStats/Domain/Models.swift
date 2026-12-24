@@ -98,11 +98,28 @@ enum SetView: String, Codable, CaseIterable, Hashable {
     }
 }
 
+enum PositionCodes {
+    static let standard = ["L", "S", "OH", "MB", "OPP", "DS"]
+
+    static func normalize(_ raw: String?) -> String {
+        let cleaned = (raw ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
+            .filter { $0.isLetter || $0.isNumber }
+        return String(cleaned.prefix(6))
+    }
+}
+
 struct Player: Codable, Identifiable, Equatable, Hashable {
     var id: String
     var number: String
     var name: String
     var onCourt: Bool
+    var positionCode: String?
+
+    var shownPositionCode: String {
+        PositionCodes.normalize(positionCode)
+    }
 
     var tag: String {
         number.isEmpty ? name : "#\(number) \(name)"
@@ -251,17 +268,17 @@ enum RosterDefaults {
     static let maxOnCourt = 6
 
     static let players: [Player] = [
-        Player(id: "p1", number: "1", name: "Mikaela Rae Garcia", onCourt: true),
-        Player(id: "p2", number: "2", name: "Sa’mya Ritchie", onCourt: true),
-        Player(id: "p3", number: "3", name: "Khloe Holeman", onCourt: true),
-        Player(id: "p4", number: "4", name: "Bailey Lewis", onCourt: true),
-        Player(id: "p5", number: "5", name: "Brenna McBryde", onCourt: true),
-        Player(id: "p6", number: "6", name: "Aubrey Haubruge", onCourt: true),
-        Player(id: "p8", number: "8", name: "Leila Parkhurst", onCourt: false),
-        Player(id: "p10", number: "10", name: "Carine Chikwelu", onCourt: false),
-        Player(id: "p21", number: "21", name: "Madison Rothgery", onCourt: false),
-        Player(id: "p22", number: "22", name: "Kaci Burton", onCourt: false),
-        Player(id: "p77", number: "77", name: "Natalia Serrano", onCourt: false),
+        Player(id: "p1", number: "1", name: "Mikaela Rae Garcia", onCourt: true, positionCode: nil),
+        Player(id: "p2", number: "2", name: "Sa’mya Ritchie", onCourt: true, positionCode: nil),
+        Player(id: "p3", number: "3", name: "Khloe Holeman", onCourt: true, positionCode: nil),
+        Player(id: "p4", number: "4", name: "Bailey Lewis", onCourt: true, positionCode: nil),
+        Player(id: "p5", number: "5", name: "Brenna McBryde", onCourt: true, positionCode: nil),
+        Player(id: "p6", number: "6", name: "Aubrey Haubruge", onCourt: true, positionCode: nil),
+        Player(id: "p8", number: "8", name: "Leila Parkhurst", onCourt: false, positionCode: nil),
+        Player(id: "p10", number: "10", name: "Carine Chikwelu", onCourt: false, positionCode: nil),
+        Player(id: "p21", number: "21", name: "Madison Rothgery", onCourt: false, positionCode: nil),
+        Player(id: "p22", number: "22", name: "Kaci Burton", onCourt: false, positionCode: nil),
+        Player(id: "p77", number: "77", name: "Natalia Serrano", onCourt: false, positionCode: nil),
     ]
 
     static let playerColors: [String] = [

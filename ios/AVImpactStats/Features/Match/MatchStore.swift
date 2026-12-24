@@ -205,7 +205,17 @@ final class MatchStore {
     }
 
     func designateLibero(_ playerID: String?) {
+        let previousLiberoId = rotation.liberoId
         snapshot.rotation = RotationLogic.designateLibero(rotation, liberoId: playerID)
+        snapshot.players = snapshot.players.map { player in
+            var next = player
+            if let playerID, player.id == playerID {
+                next.positionCode = "L"
+            } else if player.id == previousLiberoId, player.id != playerID, player.shownPositionCode == "L" {
+                next.positionCode = ""
+            }
+            return next
+        }
         persist()
     }
 
@@ -241,13 +251,30 @@ final class MatchStore {
         persist()
     }
 
-    func updatePlayer(id: String, number: String? = nil, name: String? = nil) {
+    func updatePlayer(id: String, number: String? = nil, name: String? = nil, positionCode: String? = nil) {
         snapshot.players = snapshot.players.map { player in
             guard player.id == id else { return player }
             var next = player
             if let number { next.number = number }
             if let name { next.name = name }
+            if let positionCode {
+                next.positionCode = PositionCodes.normalize(positionCode)
+            }
             return next
+        }
+        if let positionCode {
+            let code = PositionCodes.normalize(positionCode)
+            if code == "L" {
+                snapshot.players = snapshot.players.map { player in
+                    guard player.id != id, player.shownPositionCode == "L" else { return player }
+                    var next = player
+                    next.positionCode = ""
+                    return next
+                }
+                snapshot.rotation = RotationLogic.designateLibero(rotation, liberoId: id)
+            } else if rotation.liberoId == id {
+                snapshot.rotation = RotationLogic.designateLibero(rotation, liberoId: nil)
+            }
         }
         persist()
     }
@@ -260,7 +287,8 @@ final class MatchStore {
             id: "p\(Int(Date().timeIntervalSince1970 * 1000))",
             number: trimmedNumber.isEmpty ? String(snapshot.players.count + 1) : trimmedNumber,
             name: trimmedName.isEmpty ? "Player \(trimmedNumber)" : trimmedName,
-            onCourt: toCourt && !courtIsFull
+            onCourt: toCourt && !courtIsFull,
+            positionCode: nil
         )
         snapshot.players.append(player)
         snapshot.rotation = RotationState.sanitized(rotation, players: snapshot.players)
@@ -333,6 +361,12 @@ final class MatchStore {
     private func sanitizeSnapshot() {
         if snapshot.players.isEmpty {
             snapshot.players = RosterDefaults.players
+        }
+        snapshot.players = snapshot.players.map { player in
+            var next = player
+            let code = PositionCodes.normalize(player.positionCode)
+            next.positionCode = code.isEmpty ? nil : code
+            return next
         }
         for setID in SetID.allCases {
             if snapshot.stats[setID.rawValue] == nil {

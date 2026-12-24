@@ -141,7 +141,21 @@ final class ShorthandAndMatchStoreTests: XCTestCase {
         let store = MatchStore(persistence: FileMatchPersistence(fileURL: url))
         XCTAssertEqual(store.snapshot.scores["set1"]?.home, 3)
         XCTAssertEqual(store.rotation.order, ["p1", "p2", "p3", "p4", "p5", "p6"])
+        XCTAssertEqual(store.snapshot.players.first { $0.id == "p1" }?.shownPositionCode, "")
         try? FileManager.default.removeItem(at: url)
+    }
+
+    func testPositionCodeLDesignatesLiberoWithoutReorderingSix() {
+        let store = MatchStore(persistence: MemoryMatchPersistence(), snapshot: .empty())
+        store.updatePlayer(id: "p4", positionCode: "s")
+        store.updatePlayer(id: "p8", positionCode: "l")
+        XCTAssertEqual(store.snapshot.players.first { $0.id == "p4" }?.shownPositionCode, "S")
+        XCTAssertEqual(store.rotation.liberoId, "p8")
+        XCTAssertEqual(store.rotation.order, ["p1", "p2", "p3", "p4", "p5", "p6"])
+        store.updatePlayer(id: "p3", positionCode: "OH")
+        store.updatePlayer(id: "p6", positionCode: "OH")
+        XCTAssertEqual(store.snapshot.players.first { $0.id == "p3" }?.shownPositionCode, "OH")
+        XCTAssertEqual(store.snapshot.players.first { $0.id == "p6" }?.shownPositionCode, "OH")
     }
 
     private func hits(_ text: String, _ players: [Player]) -> [String] {

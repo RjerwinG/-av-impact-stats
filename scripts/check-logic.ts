@@ -40,6 +40,7 @@ import {
   migrateSavedPlayers,
 } from "../src/App";
 import { NEON_JERSEY_BLUE, NEON_JERSEY_COLORS, NEON_JERSEY_GREEN, neonJerseyColor, rosterColorIndex } from "../src/jersey";
+import { normalizePositionCode } from "../src/positionCode";
 import {
   bringLiberoIn,
   cyclePlayerPosition,
@@ -115,6 +116,13 @@ assert.equal(
   migrateSavedPlayers([{ id: "p1", number: "1", name: "Rae Garcia", onCourt: true }])[0].name,
   "Rae Garcia"
 );
+assert.equal(
+  migrateSavedPlayers([{ id: "p1", number: "1", name: "Rae Garcia", onCourt: true }])[0].positionCode,
+  ""
+);
+assert.equal(normalizePositionCode(" oh "), "OH");
+assert.equal(normalizePositionCode("libero!"), "LIBERO");
+assert.equal(normalizePositionCode(undefined), "");
 assert.equal(DEFAULT_PLAYERS[1].name, "Sa\u2019mya Ritchie");
 assert.equal(DEFAULT_PLAYERS[2].name, "Khloe Holeman");
 assert.equal(DEFAULT_PLAYERS[3].name, "Bailey Lewis");

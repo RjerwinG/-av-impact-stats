@@ -33,6 +33,11 @@ import { BasketballSheet } from "./BasketballSheet";
 import { loadSport, saveSport, type Sport } from "./basketball";
 import { PlayerIdentity, rosterColorIndex } from "./jersey";
 import {
+  STANDARD_POSITION_CODES,
+  isStandardPositionCode,
+  normalizePositionCode,
+} from "./positionCode";
+import {
   bringLiberoIn,
   cyclePlayerPosition,
   designateLibero,
@@ -107,6 +112,7 @@ interface Player {
   number: string;
   name: string;
   onCourt: boolean;
+  positionCode?: string;
 }
 
 interface StatLine {
@@ -526,6 +532,52 @@ function playerTag(p: Player): string {
   return p.number ? `#${p.number} ${p.name}` : p.name;
 }
 
+function PositionCodeField({
+  playerId,
+  value,
+  onChange,
+}: {
+  playerId: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const custom = value !== "" && !isStandardPositionCode(value);
+  return (
+    <label className="field av-pos-code-field">
+      <span>Position</span>
+      <select
+        aria-label={`Position code for ${playerId}`}
+        value={custom ? "CUSTOM" : value}
+        onChange={(event) => {
+          const next = event.target.value;
+          if (next === "CUSTOM") {
+            onChange(value && !isStandardPositionCode(value) ? value : "X");
+            return;
+          }
+          onChange(next);
+        }}
+      >
+        <option value="">—</option>
+        {STANDARD_POSITION_CODES.map((code) => (
+          <option key={code} value={code}>
+            {code}
+          </option>
+        ))}
+        <option value="CUSTOM">Custom</option>
+      </select>
+      {custom ? (
+        <input
+          aria-label={`Custom position code for ${playerId}`}
+          value={value}
+          maxLength={6}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      ) : null}
+      {value ? <span className="av-pos-code">{value}</span> : null}
+    </label>
+  );
+}
+
 function formatOnCourtName(name: string): string {
   const trimmed = name.trim();
   const parts = trimmed.split(/\s+/).filter(Boolean);
@@ -541,10 +593,12 @@ function migrateSavedPlayers(raw: unknown): Player[] {
     if (!item || typeof item !== "object") return item as Player;
     const player = item as Player;
     const isPlayerOne = player.id === "p1" || String(player.number ?? "") === "1";
-    if (isPlayerOne && player.name === LEGACY_DEFAULT_P1_NAME) {
-      return { ...player, name: DEFAULT_P1_NAME };
-    }
-    return player;
+    const positionCode = normalizePositionCode(player.positionCode);
+    const named =
+      isPlayerOne && player.name === LEGACY_DEFAULT_P1_NAME
+        ? { ...player, name: DEFAULT_P1_NAME }
+        : player;
+    return { ...named, positionCode };
   });
 }
 
@@ -2084,7 +2138,21 @@ export default function App() {
   };
 
   const chooseLibero = (liberoId: string) => {
+    const previousLiberoId = rotation.liberoId;
     setRotation((prev) => designateLibero(prev, liberoId || null));
+    setPlayers((prev: Player[]) =>
+      prev.map((player: Player) => {
+        if (liberoId && player.id === liberoId) return { ...player, positionCode: "L" };
+        if (
+          player.id === previousLiberoId &&
+          player.id !== liberoId &&
+          normalizePositionCode(player.positionCode) === "L"
+        ) {
+          return { ...player, positionCode: "" };
+        }
+        return player;
+      })
+    );
   };
 
   const sendLiberoIn = () => {
@@ -2141,6 +2209,7 @@ export default function App() {
         number: trimmedNum || String(players.length + 1),
         name: trimmedName || `Player ${trimmedNum || players.length + 1}`,
         onCourt: placeOnCourt,
+        positionCode: "",
       },
     ];
     applyLineup(nextPlayers, rotation);
@@ -2148,10 +2217,26 @@ export default function App() {
     setNewName("");
   };
 
-  const updatePlayer = (id: string, field: "number" | "name", value: string) => {
+  const updatePlayer = (id: string, field: "number" | "name" | "positionCode", value: string) => {
+    const nextValue = field === "positionCode" ? normalizePositionCode(value) : value;
     setPlayers((prev: Player[]) =>
-      prev.map((p: Player) => (p.id === id ? { ...p, [field]: value } : p))
+      prev.map((p: Player) => (p.id === id ? { ...p, [field]: nextValue } : p))
     );
+    if (field !== "positionCode") return;
+    if (nextValue === "L") {
+      setPlayers((prev: Player[]) =>
+        prev.map((player: Player) =>
+          player.id !== id && normalizePositionCode(player.positionCode) === "L"
+            ? { ...player, positionCode: "" }
+            : player
+        )
+      );
+      setRotation((prev) => designateLibero(prev, id));
+      return;
+    }
+    if (rotation.liberoId === id) {
+      setRotation((prev) => designateLibero(prev, null));
+    }
   };
 
   const removePlayer = (id: string) => {
@@ -2708,7 +2793,7 @@ export default function App() {
 
   const rosterRowStyle: CSSProperties = {
     display: "grid",
-    gridTemplateColumns: "82px 1fr auto auto",
+    gridTemplateColumns: "82px minmax(0, 1fr) 108px auto auto",
     gap: 8,
     alignItems: "end",
     marginBottom: 8,
@@ -3509,12 +3594,16 @@ export default function App() {
               onChange={(event) => chooseLibero(event.target.value)}
             >
               <option value="">None</option>
-              {players.map((player: Player) => (
-                <option key={player.id} value={player.id}>
-                  {player.number ? `#${player.number} ` : ""}
-                  {player.name}
-                </option>
-              ))}
+              {players.map((player: Player) => {
+                const code = normalizePositionCode(player.positionCode);
+                return (
+                  <option key={player.id} value={player.id}>
+                    {player.number ? `#${player.number} ` : ""}
+                    {player.name}
+                    {code ? ` · ${code}` : ""}
+                  </option>
+                );
+              })}
             </select>
           </label>
           {designatedLibero ? (
@@ -3569,6 +3658,7 @@ export default function App() {
                   }}
                 >
                   <div className="av-lineup-id">
+                    <div className="av-lineup-name">
                     <div
                       className="av-player-label"
                       style={{
@@ -3585,6 +3675,10 @@ export default function App() {
                         name={formatOnCourtName(player.name)}
                         colorIndex={rosterColorIndex(players, player.id)}
                       />
+                    </div>
+                    {normalizePositionCode(player.positionCode) ? (
+                      <div className="av-pos-code">{normalizePositionCode(player.positionCode)}</div>
+                    ) : null}
                     </div>
                     <div className="av-lineup-actions">
                       <span className="av-libero-for">
@@ -3687,6 +3781,7 @@ export default function App() {
                   }}
                 >
                   <div className="av-lineup-id">
+                    <div className="av-lineup-name">
                     <div
                       className="av-player-label"
                       style={{
@@ -3713,6 +3808,10 @@ export default function App() {
                         name={formatOnCourtName(player.name)}
                         colorIndex={rosterColorIndex(players, player.id)}
                       />
+                    </div>
+                    {normalizePositionCode(player.positionCode) ? (
+                      <div className="av-pos-code">{normalizePositionCode(player.positionCode)}</div>
+                    ) : null}
                     </div>
                     <div className="av-lineup-actions">
                       {coveredByLibero ? (
@@ -3828,6 +3927,9 @@ export default function App() {
                       </span>
                     ) : null}
                   </div>
+                  {normalizePositionCode(benchPlayer.positionCode) ? (
+                    <div className="av-pos-code">{normalizePositionCode(benchPlayer.positionCode)}</div>
+                  ) : null}
                   {rotation.liberoId === benchPlayer.id && liberoReplaced ? (
                     <div className="av-libero-for">covers {formatOnCourtName(liberoReplaced.name)}</div>
                   ) : null}
@@ -4065,18 +4167,28 @@ export default function App() {
 
         <Text>On Court ({onCourtPlayers.length} / {MAX_ON_COURT})</Text>
         {onCourtPlayers.map((p: Player) => (
-          <div key={p.id} style={rosterRowStyle}>
+          <div key={p.id} className="av-roster-row" style={rosterRowStyle}>
             <Input
               label="Jersey #"
               value={p.number}
               onChange={(val: string) => updatePlayer(p.id, "number", val)}
               placeholder="#"
             />
-            <Input
-              label="Player name"
-              value={p.name}
-              onChange={(val: string) => updatePlayer(p.id, "name", val)}
-              placeholder="Name or position"
+            <div className="av-roster-name">
+              <Input
+                label="Player name"
+                value={p.name}
+                onChange={(val: string) => updatePlayer(p.id, "name", val)}
+                placeholder="Name or position"
+              />
+              {normalizePositionCode(p.positionCode) ? (
+                <div className="av-pos-code">{normalizePositionCode(p.positionCode)}</div>
+              ) : null}
+            </div>
+            <PositionCodeField
+              playerId={p.id}
+              value={normalizePositionCode(p.positionCode)}
+              onChange={(val: string) => updatePlayer(p.id, "positionCode", val)}
             />
             <Button
               label="To Bench"
@@ -4096,18 +4208,28 @@ export default function App() {
           <Text>Bench ({benchPlayers.length})</Text>
         </div>
         {benchPlayers.map((p: Player) => (
-          <div key={p.id} style={rosterRowStyle}>
+          <div key={p.id} className="av-roster-row" style={rosterRowStyle}>
             <Input
               label="Jersey #"
               value={p.number}
               onChange={(val: string) => updatePlayer(p.id, "number", val)}
               placeholder="#"
             />
-            <Input
-              label="Player name"
-              value={p.name}
-              onChange={(val: string) => updatePlayer(p.id, "name", val)}
-              placeholder="Name or position"
+            <div className="av-roster-name">
+              <Input
+                label="Player name"
+                value={p.name}
+                onChange={(val: string) => updatePlayer(p.id, "name", val)}
+                placeholder="Name or position"
+              />
+              {normalizePositionCode(p.positionCode) ? (
+                <div className="av-pos-code">{normalizePositionCode(p.positionCode)}</div>
+              ) : null}
+            </div>
+            <PositionCodeField
+              playerId={p.id}
+              value={normalizePositionCode(p.positionCode)}
+              onChange={(val: string) => updatePlayer(p.id, "positionCode", val)}
             />
             <Button
               label={courtIsFull ? "Court Full" : "To Court"}
@@ -4438,6 +4560,9 @@ export default function App() {
                       name={benchPlayer.name}
                       colorIndex={rosterColorIndex(players, benchPlayer.id)}
                     />
+                    {normalizePositionCode(benchPlayer.positionCode) ? (
+                      <span className="av-pos-code">{normalizePositionCode(benchPlayer.positionCode)}</span>
+                    ) : null}
                     {rotation.liberoId === benchPlayer.id ? (
                       <span className="av-libero-badge" title="Libero">
                         L

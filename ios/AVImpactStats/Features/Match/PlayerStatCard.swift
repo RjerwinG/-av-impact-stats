@@ -15,9 +15,9 @@ struct PlayerStatCard: View {
         let position = store.rotation.position(of: player.id)
         let coveredByLibero = store.rotation.isLiberoActive && store.rotation.liberoReplacedId == player.id
 
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: compact ? 0 : 6) {
             HStack(spacing: 6) {
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 4) {
                         if let position {
                             Button {
@@ -38,6 +38,12 @@ struct PlayerStatCard: View {
                             .font(.caption.weight(.semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.65)
+                    }
+                    if !player.shownPositionCode.isEmpty {
+                        Text(player.shownPositionCode)
+                            .font(.system(size: 9, weight: .heavy))
+                            .foregroundStyle(ImpactTheme.secondaryText)
+                            .accessibilityIdentifier("courtPositionCode-\(player.id)")
                     }
                     if coveredByLibero && !compact {
                         Text("libero covering")
@@ -67,7 +73,7 @@ struct PlayerStatCard: View {
             }
         }
         .padding(.horizontal, 6)
-        .padding(.vertical, compact ? 2 : 3)
+        .padding(.vertical, compact ? 1 : 3)
         .background(Color(hex: RosterDefaults.colorHex(for: player.id)).opacity(0.12))
         .overlay(alignment: .leading) {
             Rectangle()
@@ -92,7 +98,7 @@ struct PlayerStatCard: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             }
-            .frame(width: compact ? 34 : 40, height: compact ? 24 : 32)
+            .frame(width: compact ? 34 : 40, height: compact ? 22 : 32)
             .background(ImpactTheme.card)
             .clipShape(RoundedRectangle(cornerRadius: 8))
         }
@@ -153,6 +159,12 @@ struct LiberoStatCard: View {
                                 .lineLimit(1)
                         }
                     }
+                    if !player.shownPositionCode.isEmpty {
+                        Text(player.shownPositionCode)
+                            .font(.system(size: 9, weight: .heavy))
+                            .foregroundStyle(ImpactTheme.secondaryText)
+                            .accessibilityIdentifier("courtPositionCode-\(player.id)")
+                    }
                     if !compact {
                     Text(
                         covering && replaced != nil
@@ -178,7 +190,7 @@ struct LiberoStatCard: View {
             }
         }
         .padding(.horizontal, 6)
-        .padding(.vertical, compact ? 2 : 3)
+        .padding(.vertical, compact ? 1 : 3)
         .background(Color(hex: "#0F766E").opacity(0.10))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
@@ -202,7 +214,7 @@ struct LiberoStatCard: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             }
-            .frame(width: compact ? 34 : 40, height: compact ? 24 : 32)
+            .frame(width: compact ? 34 : 40, height: compact ? 22 : 32)
             .background(ImpactTheme.card)
             .clipShape(RoundedRectangle(cornerRadius: 8))
         }
@@ -221,8 +233,15 @@ struct BenchPlayerRow: View {
         let attempts = StatCalculator.totalAttempts(line)
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(player.tag)
-                    .font(.subheadline.weight(.semibold))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(player.tag)
+                        .font(.subheadline.weight(.semibold))
+                    if !player.shownPositionCode.isEmpty {
+                        Text(player.shownPositionCode)
+                            .font(.system(size: 9, weight: .heavy))
+                            .foregroundStyle(ImpactTheme.secondaryText)
+                    }
+                }
                 if store.rotation.liberoId == player.id {
                     Text("L")
                         .font(.caption2.weight(.black))

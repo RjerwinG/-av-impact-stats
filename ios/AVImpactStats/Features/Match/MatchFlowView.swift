@@ -9,7 +9,7 @@ struct MatchFlowView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: compactCourt ? 3 : 4) {
+                VStack(alignment: .leading, spacing: compactCourt ? 2 : 4) {
                     ScoreboardView()
                     setPicker
                     if !compactCourt {
@@ -19,8 +19,8 @@ struct MatchFlowView: View {
                     benchSection
                 }
                 .padding(.horizontal, compactCourt ? 6 : 8)
-                .padding(.top, compactCourt ? 2 : 6)
-                .padding(.bottom, compactCourt ? 52 : 88)
+                .padding(.top, compactCourt ? 1 : 6)
+                .padding(.bottom, compactCourt ? 44 : 88)
             }
             .background(ImpactTheme.page.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
@@ -67,7 +67,7 @@ struct MatchFlowView: View {
                     store.setActiveView(view)
                 }
                 .font(.caption.weight(store.snapshot.activeView == view ? .heavy : .semibold))
-                .frame(maxWidth: .infinity, minHeight: compactCourt ? 22 : 28)
+                .frame(maxWidth: .infinity, minHeight: compactCourt ? 18 : 28)
                 .background(store.snapshot.activeView == view ? ImpactTheme.primary : ImpactTheme.secondary.opacity(0.12))
                 .foregroundStyle(store.snapshot.activeView == view ? Color.white : ImpactTheme.text)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -159,7 +159,7 @@ struct MatchFlowView: View {
     }
 
     private var courtSection: some View {
-        VStack(alignment: .leading, spacing: compactCourt ? 2 : 3) {
+        VStack(alignment: .leading, spacing: compactCourt ? 1 : 3) {
             rotationBar
             if let libero = store.designatedLibero {
                 LiberoStatCard(player: libero)
@@ -201,10 +201,10 @@ struct MatchFlowView: View {
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(ImpactTheme.secondaryText)
                     Picker("Designated libero", selection: liberoBinding) {
-                        Text("None").tag(Optional<String>.none)
+                        Text("None").tag("")
                         ForEach(store.snapshot.players) { player in
-                            Text(player.number.isEmpty ? player.name : "#\(player.number) \(player.shortCourtName)")
-                                .tag(Optional(player.id))
+                            Text(liberoOptionLabel(player))
+                                .tag(player.id)
                         }
                     }
                     .pickerStyle(.menu)
@@ -229,10 +229,10 @@ struct MatchFlowView: View {
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(ImpactTheme.secondaryText)
                 Picker("Designated libero", selection: liberoBinding) {
-                    Text("None").tag(Optional<String>.none)
+                    Text("None").tag("")
                     ForEach(store.snapshot.players) { player in
-                        Text(player.number.isEmpty ? player.name : "#\(player.number) \(player.shortCourtName)")
-                            .tag(Optional(player.id))
+                        Text(liberoOptionLabel(player))
+                            .tag(player.id)
                     }
                 }
                 .pickerStyle(.menu)
@@ -269,18 +269,23 @@ struct MatchFlowView: View {
                 }
             }
         }
-        .padding(compactCourt ? 4 : 6)
+        .padding(compactCourt ? 2 : 6)
         .background(ImpactTheme.card)
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("rotationBar")
     }
 
-    private var liberoBinding: Binding<String?> {
+    private var liberoBinding: Binding<String> {
         Binding(
-            get: { store.rotation.liberoId },
-            set: { store.designateLibero($0) }
+            get: { store.rotation.liberoId ?? "" },
+            set: { store.designateLibero($0.isEmpty ? nil : $0) }
         )
+    }
+
+    private func liberoOptionLabel(_ player: Player) -> String {
+        let base = player.number.isEmpty ? player.name : "#\(player.number) \(player.shortCourtName)"
+        return player.shownPositionCode.isEmpty ? base : "\(base) · \(player.shownPositionCode)"
     }
 
     private var benchSection: some View {
@@ -329,7 +334,7 @@ struct ScoreboardView: View {
                 .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(compactScoreboard ? 4 : 10)
+        .padding(compactScoreboard ? 2 : 10)
         .background(ImpactTheme.secondary)
         .foregroundStyle(.white)
         .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -349,7 +354,7 @@ struct ScoreboardView: View {
                 } label: {
                     Text("−")
                         .font(.headline.weight(.bold))
-                        .frame(width: 28, height: 28)
+                        .frame(width: compactScoreboard ? 22 : 28, height: compactScoreboard ? 22 : 28)
                         .background(.white.opacity(0.16))
                         .clipShape(Circle())
                 }
@@ -367,7 +372,7 @@ struct ScoreboardView: View {
                 } label: {
                     Text("+")
                         .font(.headline.weight(.bold))
-                        .frame(width: 28, height: 28)
+                        .frame(width: compactScoreboard ? 22 : 28, height: compactScoreboard ? 22 : 28)
                         .background(.white.opacity(0.16))
                         .clipShape(Circle())
                 }
