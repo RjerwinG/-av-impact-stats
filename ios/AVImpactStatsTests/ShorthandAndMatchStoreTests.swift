@@ -97,6 +97,48 @@ final class ShorthandAndMatchStoreTests: XCTestCase {
         try? FileManager.default.removeItem(at: url)
     }
 
+    func testRotationAdvanceAndLiberoReplacementPersist() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("impact-rotation-\(UUID().uuidString).json")
+        let persistence = FileMatchPersistence(fileURL: url)
+        let store = MatchStore(persistence: persistence, snapshot: .empty())
+
+        XCTAssertEqual(store.rotation.order, ["p1", "p2", "p3", "p4", "p5", "p6"])
+        XCTAssertEqual(store.rotation.position(of: "p1"), .one)
+
+        store.designateLibero("p8")
+        store.bringLiberoIn()
+        XCTAssertEqual(store.rotation.liberoId, "p8")
+        XCTAssertEqual(store.rotation.liberoReplacedId, "p5")
+        XCTAssertTrue(store.snapshot.players.first { $0.id == "p8" }?.onCourt ?? false)
+        XCTAssertFalse(store.snapshot.players.first { $0.id == "p5" }?.onCourt ?? true)
+        XCTAssertEqual(store.rotation.position(of: "p8"), .five)
+
+        store.advanceRotation()
+        XCTAssertEqual(store.rotation.order.first, "p2")
+        XCTAssertFalse(store.snapshot.players.first { $0.id == "p8" }?.onCourt ?? true)
+        XCTAssertTrue(store.snapshot.players.first { $0.id == "p5" }?.onCourt ?? false)
+        XCTAssertEqual(store.rotation.liberoReplacedId, "p5")
+        XCTAssertEqual(store.onCourtPlayers.first?.id, "p2")
+
+        let reloaded = MatchStore(persistence: FileMatchPersistence(fileURL: url))
+        XCTAssertEqual(reloaded.rotation.liberoId, "p8")
+        XCTAssertEqual(reloaded.rotation.liberoReplacedId, "p5")
+        XCTAssertEqual(reloaded.rotation.order, store.rotation.order)
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    func testLegacySnapshotWithoutRotationStillLoads() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("impact-legacy-\(UUID().uuidString).json")
+        let legacy = """
+        {"matchLabel":"Home Club vs. Opponent","activeView":"set1","players":[{"id":"p1","number":"1","name":"Mikaela Rae Garcia","onCourt":true},{"id":"p2","number":"2","name":"Sa’mya Ritchie","onCourt":true},{"id":"p3","number":"3","name":"Khloe Holeman","onCourt":true},{"id":"p4","number":"4","name":"Bailey Lewis","onCourt":true},{"id":"p5","number":"5","name":"Brenna McBryde","onCourt":true},{"id":"p6","number":"6","name":"Aubrey Haubruge","onCourt":true}],"stats":{"set1":{},"set2":{},"set3":{},"set4":{},"set5":{}},"history":[],"scores":{"set1":{"home":3,"away":1},"set2":{"home":0,"away":0},"set3":{"home":0,"away":0},"set4":{"home":0,"away":0},"set5":{"home":0,"away":0}},"clubName":"Home Club","opponentName":"Opponent"}
+        """
+        try legacy.write(to: url, atomically: true, encoding: .utf8)
+        let store = MatchStore(persistence: FileMatchPersistence(fileURL: url))
+        XCTAssertEqual(store.snapshot.scores["set1"]?.home, 3)
+        XCTAssertEqual(store.rotation.order, ["p1", "p2", "p3", "p4", "p5", "p6"])
+        try? FileManager.default.removeItem(at: url)
+    }
+
     private func hits(_ text: String, _ players: [Player]) -> [String] {
         switch ShorthandParser.parse(text, players: players) {
         case .hits(let hits):

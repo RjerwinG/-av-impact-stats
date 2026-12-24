@@ -151,12 +151,93 @@ struct MatchFlowView: View {
 
     private var courtSection: some View {
         VStack(alignment: .leading, spacing: 4) {
+            rotationBar
             Text("In Game (\(store.onCourtPlayers.count)/\(RosterDefaults.maxOnCourt))")
                 .font(.caption.weight(.semibold))
             ForEach(store.onCourtPlayers) { player in
                 PlayerStatCard(player: player)
             }
         }
+    }
+
+    private var rotationBar: some View {
+        let rotation = store.rotation
+        let serving = store.snapshot.players.first { $0.id == rotation.servingPlayerId }
+        let libero = store.snapshot.players.first { $0.id == rotation.liberoId }
+        let replaced = store.snapshot.players.first { $0.id == rotation.liberoReplacedId }
+        let liberoOnCourt = libero?.onCourt == true
+        let canBringIn = libero != nil && !liberoOnCourt && RotationLogic.liberoTargetId(rotation) != nil
+        let canTakeOut = liberoOnCourt && replaced?.onCourt == false
+
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Button("Rotate") { store.advanceRotation() }
+                    .font(.caption.weight(.heavy))
+                    .buttonStyle(.borderedProminent)
+                    .tint(ImpactTheme.secondary)
+                    .accessibilityIdentifier("rotateButton")
+                    .accessibilityLabel("Advance rotation")
+                Text(serving.map { "Serve: \($0.shortCourtName) · Pos 1" } ?? "Set rotation 1–6")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(ImpactTheme.secondaryText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 8) {
+                Text("Libero")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(ImpactTheme.secondaryText)
+                Picker("Designated libero", selection: liberoBinding) {
+                    Text("None").tag(Optional<String>.none)
+                    ForEach(store.snapshot.players) { player in
+                        Text(player.number.isEmpty ? player.name : "#\(player.number) \(player.shortCourtName)")
+                            .tag(Optional(player.id))
+                    }
+                }
+                .pickerStyle(.menu)
+                .lineLimit(1)
+                .accessibilityIdentifier("liberoPicker")
+                if canBringIn {
+                    Button("Libero In") { store.bringLiberoIn() }
+                        .font(.caption2.weight(.bold))
+                        .accessibilityIdentifier("liberoInButton")
+                }
+                if canTakeOut {
+                    Button("Libero Out") { store.takeLiberoOut() }
+                        .font(.caption2.weight(.bold))
+                        .accessibilityIdentifier("liberoOutButton")
+                }
+                Spacer(minLength: 0)
+            }
+            if let libero {
+                Text(
+                    liberoOnCourt
+                        ? "L \(libero.shortCourtName)\(replaced.map { " for \($0.shortCourtName)" } ?? "")"
+                        : "L \(libero.shortCourtName) on bench\(replaced.map { " · covers \($0.shortCourtName)" } ?? "")"
+                )
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(Color(hex: "#0F766E"))
+                .accessibilityIdentifier("liberoStatus")
+            } else {
+                Text("No libero designated")
+                    .font(.caption2)
+                    .foregroundStyle(ImpactTheme.secondaryText)
+                    .accessibilityIdentifier("liberoStatus")
+            }
+        }
+        .padding(8)
+        .background(ImpactTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("rotationBar")
+    }
+
+    private var liberoBinding: Binding<String?> {
+        Binding(
+            get: { store.rotation.liberoId },
+            set: { store.designateLibero($0) }
+        )
     }
 
     private var benchSection: some View {

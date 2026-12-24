@@ -10,18 +10,56 @@ struct PlayerStatCard: View {
         let pct = StatCalculator.formatHitPct(kills: line.kills, errors: line.errors, attempts: attempts)
         let tone = StatCalculator.hitPctTone(kills: line.kills, errors: line.errors, attempts: attempts)
 
+        let position = store.rotation.position(of: player.id)
+        let isLibero = store.rotation.liberoId == player.id
+        let replaced = store.snapshot.players.first { $0.id == store.rotation.liberoReplacedId }
+
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(player.compactLabel)
-                        .font(.caption.weight(.semibold))
-                        .lineLimit(1)
+                    HStack(spacing: 4) {
+                        if let position {
+                            Button {
+                                store.cycleCourtPosition(playerID: player.id)
+                            } label: {
+                                Text("\(position.rawValue)")
+                                    .font(.caption2.weight(.heavy))
+                                    .frame(width: 18, height: 18)
+                                    .background(position.isServe ? Color(hex: "#5B21B6") : Color(hex: "#0F172A"))
+                                    .foregroundStyle(.white)
+                                    .clipShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("rotationPos-\(player.id)")
+                            .accessibilityLabel("\(player.shortCourtName) position \(position.rawValue)\(position.isServe ? ", serving" : "")")
+                        }
+                        Text(player.number.isEmpty ? player.shortCourtName : "#\(player.number) \(player.shortCourtName)")
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.65)
+                        if isLibero {
+                            Text("L")
+                                .font(.caption2.weight(.black))
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 1)
+                                .background(Color(hex: "#0F766E"))
+                                .foregroundStyle(.white)
+                                .clipShape(RoundedRectangle(cornerRadius: 4))
+                                .accessibilityIdentifier("liberoBadge-\(player.id)")
+                                .accessibilityLabel("Libero")
+                        }
+                    }
+                    if isLibero, let replaced {
+                        Text("for \(replaced.shortCourtName)")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Color(hex: "#0F766E"))
+                    }
                     Text(pct)
                         .font(.caption2.monospaced())
                         .foregroundStyle(toneColor(tone))
                         .accessibilityIdentifier("hitPct-\(player.id)")
                 }
-                .frame(minWidth: 64, alignment: .leading)
+                .frame(minWidth: 86, alignment: .leading)
                 categoryMenu(.attack, summary: "\(line.kills)")
                 categoryMenu(.defense, summary: "\(line.digs)")
                 categoryMenu(.receive, summary: StatCalculator.formatPassRating(line))
@@ -62,7 +100,7 @@ struct PlayerStatCard: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             }
-            .frame(width: 44, height: 44)
+            .frame(width: 40, height: 40)
             .background(ImpactTheme.card)
             .clipShape(RoundedRectangle(cornerRadius: 8))
         }
@@ -92,6 +130,16 @@ struct BenchPlayerRow: View {
             HStack {
                 Text(player.tag)
                     .font(.subheadline.weight(.semibold))
+                if store.rotation.liberoId == player.id {
+                    Text("L")
+                        .font(.caption2.weight(.black))
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(Color(hex: "#0F766E"))
+                        .foregroundStyle(.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                        .accessibilityIdentifier("liberoBadge-\(player.id)")
+                }
                 Spacer()
                 Button(store.courtIsFull ? "Sub In" : "Move In") {
                     if store.courtIsFull {

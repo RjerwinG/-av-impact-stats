@@ -115,6 +115,13 @@ struct Player: Codable, Identifiable, Equatable, Hashable {
         if !number.isEmpty { return "#\(number)" }
         return "Player"
     }
+
+    var shortCourtName: String {
+        let parts = name.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard let first = parts.first else { return name }
+        guard parts.count > 1, let last = parts.last, let initial = last.first else { return first }
+        return "\(first) \(initial)."
+    }
 }
 
 struct StatLine: Codable, Equatable, Hashable {
@@ -217,6 +224,7 @@ struct MatchSnapshot: Codable, Equatable {
     var scores: [String: SetScore]
     var clubName: String
     var opponentName: String
+    var rotation: RotationState?
 
     static func empty() -> MatchSnapshot {
         var stats: [String: [String: StatLine]] = [:]
@@ -233,7 +241,8 @@ struct MatchSnapshot: Codable, Equatable {
             history: [],
             scores: scores,
             clubName: "Home Club",
-            opponentName: "Opponent"
+            opponentName: "Opponent",
+            rotation: RotationState.sanitized(nil, players: RosterDefaults.players)
         )
     }
 }

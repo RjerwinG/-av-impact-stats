@@ -17,6 +17,16 @@ struct RosterSetupView: View {
                         .accessibilityIdentifier("matchLabelField")
                 }
 
+                Section("Libero") {
+                    Picker("Designated libero", selection: liberoBinding) {
+                        Text("None").tag(Optional<String>.none)
+                        ForEach(store.snapshot.players) { player in
+                            Text(player.tag).tag(Optional(player.id))
+                        }
+                    }
+                    .accessibilityIdentifier("rosterLiberoPicker")
+                }
+
                 Section("On Court (\(store.onCourtPlayers.count) / \(RosterDefaults.maxOnCourt))") {
                     ForEach(store.onCourtPlayers) { player in
                         rosterRow(player, court: true)
@@ -74,6 +84,13 @@ struct RosterSetupView: View {
             .font(.caption.weight(.semibold))
         }
         .padding(.vertical, 4)
+    }
+
+    private var liberoBinding: Binding<String?> {
+        Binding(
+            get: { store.rotation.liberoId },
+            set: { store.designateLibero($0) }
+        )
     }
 
     private var clubBinding: Binding<String> {

@@ -23,7 +23,14 @@ final class MatchStore {
 
     var isMatchView: Bool { snapshot.activeView == .match }
 
-    var onCourtPlayers: [Player] { snapshot.players.filter(\.onCourt) }
+    var rotation: RotationState {
+        RotationState.sanitized(snapshot.rotation, players: snapshot.players)
+    }
+
+    var onCourtPlayers: [Player] {
+        let byId = Dictionary(uniqueKeysWithValues: snapshot.players.map { ($0.id, $0) })
+        return RotationLogic.sortedOnCourtIds(rotation, players: snapshot.players).compactMap { byId[$0] }
+    }
 
     var benchPlayers: [Player] { snapshot.players.filter { !$0.onCourt } }
 
@@ -152,27 +159,60 @@ final class MatchStore {
 
     func movePlayer(_ id: String, toCourt: Bool) {
         if toCourt && courtIsFull { return }
-        snapshot.players = snapshot.players.map { player in
-            guard player.id == id else { return player }
-            var next = player
-            next.onCourt = toCourt
-            return next
-        }
+        let lined = RotationLogic.moveCourtStatus(
+            state: rotation,
+            players: snapshot.players,
+            playerId: id,
+            toCourt: toCourt
+        )
+        snapshot.players = lined.players
+        snapshot.rotation = lined.rotation
         persist()
     }
 
     func swap(outID: String, inID: String) {
-        guard let outIdx = snapshot.players.firstIndex(where: { $0.id == outID }),
-              let inIdx = snapshot.players.firstIndex(where: { $0.id == inID })
+        guard snapshot.players.contains(where: { $0.id == outID }),
+              snapshot.players.contains(where: { $0.id == inID })
         else { return }
-        var next = snapshot.players
-        var outgoing = next[outIdx]
-        var incoming = next[inIdx]
-        outgoing.onCourt = false
-        incoming.onCourt = true
-        next[outIdx] = incoming
-        next[inIdx] = outgoing
-        snapshot.players = next
+        let lined = RotationLogic.replace(
+            state: rotation,
+            players: snapshot.players,
+            outId: outID,
+            inId: inID
+        )
+        snapshot.players = lined.players
+        snapshot.rotation = lined.rotation
+        persist()
+    }
+
+    func advanceRotation() {
+        let lined = RotationLogic.rotateOnce(state: rotation, players: snapshot.players)
+        snapshot.players = lined.players
+        snapshot.rotation = lined.rotation
+        persist()
+    }
+
+    func cycleCourtPosition(playerID: String) {
+        snapshot.rotation = RotationLogic.cyclePlayerPosition(rotation, playerId: playerID)
+        persist()
+    }
+
+    func designateLibero(_ playerID: String?) {
+        snapshot.rotation = RotationLogic.designateLibero(rotation, liberoId: playerID)
+        persist()
+    }
+
+    func bringLiberoIn() {
+        let lined = RotationLogic.bringLiberoIn(state: rotation, players: snapshot.players)
+        snapshot.players = lined.players
+        snapshot.rotation = lined.rotation
+        persist()
+    }
+
+    func takeLiberoOut() {
+        let lined = RotationLogic.takeLiberoOut(state: rotation, players: snapshot.players)
+        snapshot.players = lined.players
+        snapshot.rotation = lined.rotation
         persist()
     }
 
@@ -216,11 +256,13 @@ final class MatchStore {
             onCourt: toCourt && !courtIsFull
         )
         snapshot.players.append(player)
+        snapshot.rotation = RotationState.sanitized(rotation, players: snapshot.players)
         persist()
     }
 
     func removePlayer(id: String) {
         guard snapshot.players.count > 1 else { return }
+        snapshot.rotation = RotationLogic.removePlayer(rotation, players: snapshot.players, playerId: id)
         snapshot.players.removeAll { $0.id == id }
         persist()
     }
@@ -299,6 +341,7 @@ final class MatchStore {
         if snapshot.opponentName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             snapshot.opponentName = "Opponent"
         }
+        snapshot.rotation = RotationState.sanitized(snapshot.rotation, players: snapshot.players)
     }
 }
 

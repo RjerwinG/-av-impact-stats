@@ -15,6 +15,15 @@ struct SubOutSheet: View {
                     ForEach(store.benchPlayers) { benchPlayer in
                         HStack {
                             Text("#\(benchPlayer.number) \(benchPlayer.name)")
+                            if store.rotation.liberoId == benchPlayer.id {
+                                Text("L")
+                                    .font(.caption2.weight(.black))
+                                    .padding(.horizontal, 4)
+                                    .padding(.vertical, 1)
+                                    .background(Color(hex: "#0F766E"))
+                                    .foregroundStyle(.white)
+                                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                            }
                             Spacer()
                             Button("Sub In") {
                                 store.confirmSubIn(benchPlayerID: benchPlayer.id)
